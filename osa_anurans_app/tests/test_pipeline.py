@@ -95,15 +95,24 @@ def local_config(tmp_path):
     )
 
 
-def test_refresh_exports_positive_consensus_for_bacpipe(local_config, caplog):
+def test_refresh_exports_present_votes_for_bacpipe(local_config, caplog, tmp_path):
     root = local_config.audio_roots[0]
     original = root / "deployment" / "recording-0.wav"
     uploaded = root / "deployment" / "deployment_20261121_080000.WAV"
     original.rename(uploaded)
+    input_dir = root / "input"
+    input_dir.mkdir()
+    excluded = input_dir / "excluded.wav"
+    (root / "deployment" / "recording-1.wav").rename(excluded)
     config = replace(local_config, annotations_csv=None)
     import_local(config, backend=TinyBackend())
+    config = replace(config, audio_roots=(tmp_path / "other-root",))
     with Catalog(config.artifacts / "catalog.sqlite") as catalog:
         recording_id = next(row.recording_id for row in catalog.recordings() if row.path == uploaded)
+        excluded_id = next(row.recording_id for row in catalog.recordings() if row.path == excluded)
+        excluded_window_id = next(
+            window.window_id for window in catalog.windows() if window.recording_id == excluded_id
+        )
         window_id = next(
             window.window_id for window in catalog.windows()
             if window.recording_id == recording_id and window.start_seconds == 5
@@ -118,6 +127,7 @@ def test_refresh_exports_positive_consensus_for_bacpipe(local_config, caplog):
         for species, response in votes
     ]
     answers.append({"window_id": "missing", "query_species_id": "A", "response": "present"})
+    answers.append({"window_id": excluded_window_id, "query_species_id": "A", "response": "present"})
 
     class BigQuery:
         def fetch_annotations(self):
@@ -130,11 +140,11 @@ def test_refresh_exports_positive_consensus_for_bacpipe(local_config, caplog):
         assert next(reader) == ["audiofilename", "start", "end", "label:species"]
         assert list(reader) == [
             ["deployment/deployment_20261121_080000.WAV", "5.0", "10.0", species]
-            for species in ("A", "B")
+            for species in ("A", "A", "B", "D")
         ]
-    assert len(load_snapshot(snapshot)) == 6
+    assert len(load_snapshot(snapshot)) == 7
     assert (snapshot / "answers.jsonl").read_text(encoding="utf-8").count("\n") == len(answers)
-    assert "Omitted 1 positive window/species pairs" in caplog.text
+    assert "Omitted 1 present votes" in caplog.text
 
     answers.clear()
     empty = refresh_annotations(config, BigQuery())

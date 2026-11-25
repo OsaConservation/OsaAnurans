@@ -467,34 +467,33 @@ def import_local(
     return snapshot
 
 
-def _bacpipe_annotation_rows(labels, windows, recordings, audio_roots):
-    """Locate positive consensus labels in the original source recordings."""
-    filenames = {}
-    for recording in recordings:
-        for root in audio_roots:
-            if recording.path.is_relative_to(root):
-                filenames[recording.recording_id] = recording.path.relative_to(root).as_posix()
-                break
+def _bacpipe_annotation_rows(answers, windows, recordings):
+    """Locate each present vote in its original recording."""
+    paths = {recording.recording_id: recording.path for recording in recordings}
 
     rows = []
     missing = 0
-    for label in labels:
-        if label.response != "present":
+    for answer in answers:
+        if answer["response"] != "present":
             continue
-        window = windows.get(label.window_id)
-        if window is None or window.recording_id not in filenames:
+        window = windows.get(answer["window_id"])
+        path = paths.get(window.recording_id) if window is not None else None
+        if path is None or not path.parent.name:
             missing += 1
             continue
+        site = path.parent.name
+        if site.casefold() == "input":
+            continue
         rows.append({
-            "audiofilename": filenames[window.recording_id],
+            "audiofilename": f"{site}/{path.name}",
             "start": window.start_seconds,
             "end": window.end_seconds,
-            "label:species": label.species_id,
+            "label:species": answer["query_species_id"],
         })
     if missing:
         logger.warning(
-            "Omitted %d positive window/species pairs from annotations.csv because no "
-            "source path was found under the configured audio roots",
+            "Omitted %d present votes from annotations.csv because no "
+            "site and recording filename could be resolved",
             missing,
         )
     return rows
@@ -539,7 +538,7 @@ def refresh_annotations(config: AppConfig, bq) -> Path:
             raw_answers=answers,
             windows=windows.values(),
             annotation_rows=_bacpipe_annotation_rows(
-                labels, windows, catalog.recordings(), config.audio_roots
+                answers, windows, catalog.recordings()
             ),
         )
         write_json(
