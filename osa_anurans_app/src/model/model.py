@@ -10,6 +10,9 @@ from bacpipe.embedding_evaluation.probing.train_probe import LinearProbe
 
 from ..files import write_json
 
+SINGLE_LABEL_TASK = "single_label_multiclass"
+MULTILABEL_TASK = "multilabel"
+
 
 def choose_device(requested: str) -> str:
     """Choose where PyTorch runs the probe.
@@ -46,6 +49,7 @@ class ProbeArtifact:
     config_id: str
     run_id: str
     device: str = "cpu"
+    task: str = SINGLE_LABEL_TASK
 
     @property
     def embedding_dimension(self) -> int:
@@ -75,13 +79,10 @@ class ProbeArtifact:
         return result
 
     def predict_probabilities(self, embeddings: np.ndarray) -> np.ndarray:
-        """Apply softmax to raw scores; each row sums to one across species.
-
-        Notes:
-        - Subtract the largest logit before exponentiation to avoid overflow.
-        - Outputs are competing class probabilities, not independent presences.
-        """
+        """Interpret logits according to the saved training task."""
         logits = self.predict_logits(embeddings)
+        if self.task == MULTILABEL_TASK:
+            return torch.from_numpy(logits).sigmoid().numpy()
         shifted = logits - logits.max(axis=1, keepdims=True)
         probabilities = np.exp(shifted)
         return probabilities / probabilities.sum(axis=1, keepdims=True)
@@ -107,8 +108,8 @@ def save_artifact(artifact: ProbeArtifact, directory: Path) -> None:
     write_json(
         directory / "model.json",
         {
-            "format_version": 1,
-            "task": "single_label_multiclass",
+            "format_version": 2 if artifact.task == MULTILABEL_TASK else 1,
+            "task": artifact.task,
             "embedding_config_id": artifact.config_id,
             "embedding_dimension": artifact.embedding_dimension,
             "species_ids": list(artifact.species_ids),
@@ -129,10 +130,13 @@ def load_artifact(directory: Path, device: str = "cpu") -> ProbeArtifact:
     - ProbeArtifact ready to predict without retraining or reading source audio.
     """
     metadata = json.loads((directory / "model.json").read_text(encoding="utf-8"))
-    if metadata.get("format_version") != 1 or metadata.get("task") != "single_label_multiclass":
+    task = metadata.get("task")
+    format_task = (metadata.get("format_version"), task)
+    if format_task not in ((1, SINGLE_LABEL_TASK), (2, MULTILABEL_TASK)):
         raise ValueError("Unsupported probe artifact format")
     species = tuple(metadata["species_ids"])
-    if len(species) < 2 or len(set(species)) != len(species):
+    minimum_species = 1 if task == MULTILABEL_TASK else 2
+    if len(species) < minimum_species or len(set(species)) != len(species):
         raise ValueError("Invalid artifact species mapping")
     device = choose_device(device)
     model = LinearProbe(metadata["embedding_dimension"], len(species)).to(device)
@@ -141,5 +145,5 @@ def load_artifact(directory: Path, device: str = "cpu") -> ProbeArtifact:
     )
     model.eval()
     return ProbeArtifact(
-        model, species, metadata["embedding_config_id"], metadata["run_id"], device
+        model, species, metadata["embedding_config_id"], metadata["run_id"], device, task
     )

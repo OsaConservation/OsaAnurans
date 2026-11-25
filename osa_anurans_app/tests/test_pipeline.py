@@ -20,6 +20,7 @@ from osa_anurans_app.src.pipeline import (
     refresh_annotations,
     train_local,
 )
+from osa_anurans_app.src.records import LabelCounts
 
 
 class TinyBackend:
@@ -241,26 +242,48 @@ def test_local_import_preserves_audio_embedding_alignment_and_reuses_cache(
     assert latest["snapshot"] == str(second_snapshot)
 
 
-def test_local_training_reloads_probe_and_covers_every_window_species(local_config, monkeypatch):
+def import_binary_labels(config):
+    snapshot = import_local(config, backend=TinyBackend())
+    labels = load_snapshot(snapshot)
+    # This fixture explicitly assesses both species on each of its labeled windows.
+    return labels + [
+        LabelCounts(label.window_id, "B" if label.species_id == "A" else "A", absent=1)
+        for label in labels
+    ]
+
+
+def test_local_training_reloads_probe_and_covers_every_window_species(
+    local_config, monkeypatch, caplog
+):
     prohibit_cloud_imports(monkeypatch)
-    import_local(local_config, backend=TinyBackend())
-    run_dir = train_local(local_config)
+    labels = import_binary_labels(local_config)
+    c_labels = [replace(label, species_id="C") for label in labels if label.species_id == "A"]
+    labels += c_labels[1:]
+    snapshot = save_snapshot(local_config.artifacts / "binary-labels", labels, "test")
+    trainer_logger = "osa_anurans_app.src.model.multilabel_train"
+    with caplog.at_level("INFO", logger=trainer_logger):
+        run_dir = train_local(local_config, snapshot=snapshot)
+    epoch_lines = [message for message in caplog.messages if message.startswith("Epoch [")]
+    assert len(epoch_lines) == local_config.epochs
+    assert all("Loss:" in line and "Accuracy:" in line for line in epoch_lines)
+    assert any(message.startswith("Test set:") for message in caplog.messages)
+    assert any("Precision" in message and "Specificity" in message for message in caplog.messages)
     artifact = load_artifact(run_dir)
-    assert artifact.species_ids == ("A", "B")
+    assert artifact.task == "multilabel"
+    assert artifact.species_ids == ("A", "B", "C")
     probabilities = artifact.predict_probabilities(
         np.array([[0.2, -0.2], [-0.2, 0.2]], dtype=np.float32)
     )
-    assert probabilities.argmax(axis=1).tolist() == [0, 1]
-    assert np.allclose(probabilities.sum(axis=1), 1)
+    assert (probabilities > 0.5).tolist() == [[True, False, True], [False, True, False]]
 
     assert not (run_dir / "candidates.jsonl").exists()
-    selection = generate_candidates_local(local_config, model_directory=run_dir)
+    selection = generate_candidates_local(local_config, model_directory=run_dir, snapshot=snapshot)
     metadata = json.loads((selection / "candidates.json").read_text())
     candidates = [
         json.loads(line) for line in (selection / "candidates.jsonl").read_text().splitlines()
     ]
     assert metadata["local_only"] is True
-    assert metadata["count"] == len(candidates) == 24
+    assert metadata["count"] == len(candidates) == 36
     assert len({row["candidate_id"] for row in candidates}) == len(candidates)
     with Catalog(local_config.artifacts / "catalog.sqlite") as catalog:
         window_ids = {window.window_id for window in catalog.windows()}
@@ -270,7 +293,10 @@ def test_local_training_reloads_probe_and_covers_every_window_species(local_conf
 
     with (run_dir / "split.csv").open(newline="", encoding="utf-8") as handle:
         split = list(csv.DictReader(handle))
-    assert len(split) == 10  # Unknown tails never became absent/class labels.
+    assert len(split) == 29  # The missing species C target and unknown tails were masked.
+    assert not any(
+        row["window_id"] == c_labels[0].window_id and row["species_id"] == "C" for row in split
+    )
     train_recordings = {row["recording_id"] for row in split if row["partition"] == "train"}
     test_recordings = {row["recording_id"] for row in split if row["partition"] == "test"}
     assert len(train_recordings) == 4
@@ -281,7 +307,9 @@ def test_local_training_reloads_probe_and_covers_every_window_species(local_conf
             w.window_id for w in catalog.windows() if w.recording_id in test_recordings
         }
     assert not held_out_windows.intersection(row["window_id"] for row in candidates)
-    assert json.loads((run_dir / "metrics.json").read_text())["test"]["accuracy"] == 1
+    metrics = json.loads((run_dir / "metrics.json").read_text())
+    assert metrics["train"]["known_pairs"] + metrics["test"]["known_pairs"] == 29
+    assert metrics["test"]["accuracy"] == 1
     assert not (run_dir / "candidates.jsonl").exists()
     assert metadata["model_directory"] == str(run_dir.resolve())
 
@@ -290,7 +318,7 @@ def test_generation_reuses_legacy_model_split_with_current_labels(local_config, 
     from pathlib import Path
 
     import_local(local_config, backend=TinyBackend())
-    model = train_local(local_config)
+    model = train_local(local_config, single_label=True)
     with (model / "split.csv").open(newline="", encoding="utf-8") as handle:
         held_out = {
             row["recording_id"] for row in csv.DictReader(handle) if row["partition"] == "test"
@@ -346,7 +374,7 @@ def test_generation_reuses_legacy_model_split_with_current_labels(local_config, 
 
 def test_generation_creates_new_selections_and_leaves_models_and_old_queues_unchanged(local_config):
     import_local(local_config, backend=TinyBackend())
-    model = train_local(local_config)
+    model = train_local(local_config, single_label=True)
     weights = (model / "model.pt").read_bytes()
     first = generate_candidates_local(replace(local_config, candidates_per_species=2))
     original = (first / "candidates.jsonl").read_bytes()
@@ -361,7 +389,7 @@ def test_generation_creates_new_selections_and_leaves_models_and_old_queues_unch
 
 def test_generation_rejects_explicit_incompatible_model_before_saving_candidates(local_config):
     import_local(local_config, backend=TinyBackend())
-    model = train_local(local_config)
+    model = train_local(local_config, single_label=True)
     before = set((local_config.artifacts / "runs").iterdir())
     with pytest.raises(ValueError, match="embedding configuration does not match"):
         generate_candidates_local(local_config, model_directory=model, config_id="different-model")
@@ -370,11 +398,7 @@ def test_generation_rejects_explicit_incompatible_model_before_saving_candidates
 
 @pytest.mark.parametrize("annotator_id", ["new-species", "eoin-template-seed"])
 def test_training_excludes_reference_pairs_from_snapshot_provenance(local_config, annotator_id):
-    import_local(local_config, backend=TinyBackend())
-    latest = json.loads((local_config.artifacts / "latest.json").read_text())
-    from pathlib import Path
-
-    labels = load_snapshot(Path(latest["snapshot"]))
+    labels = import_binary_labels(local_config)
     references = {
         (label.window_id, label.species_id) for label in labels if label.species_id == "A"
     }
@@ -419,7 +443,7 @@ def test_loaded_config_trains_and_saves_manifest_path(local_config, explicit_man
     )
     config = load_config(config_path)
     import_local(config, backend=TinyBackend())
-    directory = train_local(config)
+    directory = train_local(config, single_label=True)
     saved = json.loads((directory / "config.json").read_text())
     assert saved["species_manifest"] == str(config.species_manifest)
     assert saved["artifacts"] == str(config.artifacts)
@@ -455,7 +479,7 @@ def test_failed_alignment_does_not_publish_partial_catalog_or_latest_snapshot(
 def test_training_uses_configured_candidate_limit(local_config):
     config = replace(local_config, candidates_per_species=2)
     import_local(config, backend=TinyBackend())
-    model_directory = train_local(config)
+    model_directory = train_local(config, single_label=True)
     run_dir = generate_candidates_local(config, model_directory=model_directory)
     metadata = json.loads((run_dir / "candidates.json").read_text())
     candidates = [

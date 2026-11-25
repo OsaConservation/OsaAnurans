@@ -61,15 +61,15 @@ class EmbeddingStore:
 
 
 class ProbeDataset(Dataset):
-    """Expose window vectors and integer targets to PyTorch/bacpipe training.
+    """Expose window vectors and targets to PyTorch training.
 
     Rules:
     - rows[i] and targets[i] describe the same example.
     - Load each vector on demand through EmbeddingStore.
     """
 
-    def __init__(self, rows: list[EmbeddingRow], targets: list[int]):
-        """Require one integer class target for each indexed embedding row."""
+    def __init__(self, rows: list[EmbeddingRow], targets: list[int] | np.ndarray):
+        """Require one class index or target vector for each embedding row."""
         if len(rows) != len(targets):
             raise ValueError("Embedding rows and labels must have equal lengths")
         self.rows = rows

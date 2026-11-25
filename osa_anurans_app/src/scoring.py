@@ -13,7 +13,7 @@ def similarity_fraction(positive_recording_count: int, balance: float = 25) -> f
 
 
 def score_candidate(probability: float, context: dict | None = None) -> float:
-    """Distance from 50%, a heuristic for the initial softmax classifier.
+    """Measure uncertainty as the distance of a species score from 50%.
 
     Rules:
     - Return abs(2*p - 1): zero at p=0.5, one at p=0 or p=1.
@@ -21,8 +21,8 @@ def score_candidate(probability: float, context: dict | None = None) -> float:
     - Require a finite probability between zero and one.
 
     Limitations:
-    - Multiclass softmax output is not independent species-presence confidence.
-    - This heuristic is uncalibrated; it is not overall multiclass entropy.
+    - New multilabel probes return independent presence scores.
+    - Legacy multiclass probes use the same heuristic on their softmax scores.
     - context is unused for now; later factors may include annotation counts.
     """
     probability = float(probability)

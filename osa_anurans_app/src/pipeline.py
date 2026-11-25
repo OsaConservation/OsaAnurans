@@ -557,7 +557,7 @@ def refresh_annotations(config: AppConfig, bq) -> Path:
     return snapshot
 
 
-def _local_model_inputs(config, snapshot=None, config_id=None):
+def _local_model_inputs(config, snapshot=None, config_id=None, *, read_only=False):
     """Resolve saved labels and embeddings without reading original recordings."""
     latest_path = config.artifacts / "latest.json"
     latest = json.loads(latest_path.read_text(encoding="utf-8")) if latest_path.exists() else {}
@@ -568,11 +568,26 @@ def _local_model_inputs(config, snapshot=None, config_id=None):
             "Import audio and refresh labels from BigQuery first, "
             "or specify --snapshot and --embedding-config"
         )
-    with Catalog(config.artifacts / "catalog.sqlite") as catalog:
+    catalog_path = config.artifacts / "catalog.sqlite"
+    if read_only and not catalog_path.is_file():
+        raise FileNotFoundError(f"Local embedding catalog not found: {catalog_path}")
+    with Catalog(catalog_path, read_only=read_only) as catalog:
         rows = catalog.embedding_rows(config_id)
 
     labels = load_snapshot(snapshot)
     return rows, labels, snapshot, config_id
+
+
+def load_multilabel_local(
+    config: AppConfig, *, snapshot: Path | None = None, config_id: str | None = None
+):
+    """Load sparse multilabel targets from an existing snapshot and catalog."""
+    from .model.multilabel import build_multilabel_dataset
+
+    rows, labels, snapshot, config_id = _local_model_inputs(
+        config, snapshot, config_id, read_only=True
+    )
+    return build_multilabel_dataset(rows, labels, config_id=config_id, snapshot=snapshot)
 
 
 def _training_split(rows, labels, config):
@@ -588,26 +603,34 @@ def _training_split(rows, labels, config):
 
 
 def train_local(
-    config: AppConfig, *, snapshot: Path | None = None, config_id: str | None = None
+    config: AppConfig,
+    *,
+    snapshot: Path | None = None,
+    config_id: str | None = None,
+    single_label: bool = False,
 ) -> Path:
-    """Save a classifier and train/test results; never generate or upload candidates.
-
-    - Reuse local embeddings and keep recordings on one side of the split.
-    - With fewer than two classes, save a similarity-only context instead of a model.
-    - Select a successfully completed classifier as the default for later generation.
-    """
-    from .model.train import train_classifier
-
-    rows, labels, snapshot, config_id = _local_model_inputs(config, snapshot, config_id)
-    dataset, split = _training_split(rows, labels, config)
+    """Train on saved embeddings and register the completed classifier locally."""
     run_dir = config.artifacts / "runs" / new_run_id()
-    held_out = {dataset.rows[index].recording_id for index in split.test}
-    trained = len({dataset.labels[index] for index in split.train}) >= 2
-    if trained:
-        train_classifier(dataset, run_dir, config, split=split)
+    if single_label:
+        from .model.train import train_classifier
+
+        rows, labels, snapshot, config_id = _local_model_inputs(config, snapshot, config_id)
+        dataset, split = _training_split(rows, labels, config)
+        held_out = {dataset.rows[index].recording_id for index in split.test}
+        trained = len({dataset.labels[index] for index in split.train}) >= 2
+        if trained:
+            train_classifier(dataset, run_dir, config, split=split)
     else:
+        from .model.multilabel_train import train_multilabel_classifier
+
+        multilabel_dataset = load_multilabel_local(config, snapshot=snapshot, config_id=config_id)
+        snapshot, config_id = multilabel_dataset.snapshot, multilabel_dataset.config_id
+        held_out = train_multilabel_classifier(multilabel_dataset, run_dir, config)
+        trained = held_out is not None
+
+    if not trained:
         logger.warning(
-            "Not enough classes to train a classifier; similarity-only generation is available"
+            "No classifier trained with the available labels; similarity-only generation is available"
         )
         run_dir.mkdir(parents=True)
         write_json(run_dir / "config.json", {"mode": "similarity_only", "config_id": config_id})
@@ -616,7 +639,7 @@ def train_local(
         {
             "snapshot": str(snapshot.resolve()),
             "config_id": config_id,
-            "held_out_recordings": sorted(held_out),
+            "held_out_recordings": sorted(held_out or ()),
         },
     )
     if trained:

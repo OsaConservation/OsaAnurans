@@ -220,13 +220,13 @@ osa_anurans_app/
 ## How labels and candidates work
 
 - **Consensus:** count present vs. absent votes; ignore unsure. A strict majority wins; ties stay unknown. Repeated submissions count as additional votes.
-- **Training:** use windows with exactly one present species. Unknown, absent-only, and multiple-present windows are excluded.
-- **Test split:** keep whole recordings together, targeting roughly 80% training / 20% test per species. Single-recording species stay in training and have no held-out metrics.
+- **Training:** the default multilabel probe learns an independent presence probability for each species. It uses resolved present and absent pairs, including windows with several present species. Unknown pairs are masked in the loss and metrics. A species needs examples of both responses to get a model output.
+- **Test split:** keep whole recordings together, targeting roughly 80% training / 20% test per species and response. If a response occurs in just one recording, keep that recording in training. Shared recordings can limit test coverage.
 - **Similarity:** find clips close to positive examples in embedding space.
 - **Uncertainty:** find clips the classifier is less certain about. This is a heuristic, not calibrated confidence.
 - **Mix:** fewer positive recordings means more similarity candidates. The default similarity fraction is `25 / (25 + positive_recordings)`.
 - **Exclusions:** similarity skips clips already labeled present or absent for that species. Uncertainty may revisit ordinary labels. Both skip test recordings and supplied reference/template clips for that species.
-- **Small datasets:** if there are too few classes to train, report that no classifier was trained. Candidate generation can still use similarity only.
+- **Small datasets:** when no species has both responses, training saves a similarity-only run.
 - **Serving:** saved scores represent queue rank. The API samples with a preference for lower scores; separate website sessions can receive different orders.
 
 ## Individual commands
@@ -237,6 +237,9 @@ repository root.
 ```powershell
 # Import a small sample locally.
 .\osa_anurans_app\.venv\Scripts\python.exe -m osa_anurans_app.src.cli import --limit-recordings 10
+
+# Audit the saved labels before designing multilabel training.
+.\osa_anurans_app\.venv\Scripts\python.exe -m osa_anurans_app.src.cli multilabel-coverage
 
 # Fetch votes, then train locally.
 .\osa_anurans_app\.venv\Scripts\python.exe -m osa_anurans_app.src.cli refresh
@@ -255,7 +258,12 @@ repository root.
 .\osa_anurans_app\.venv\Scripts\python.exe -m osa_anurans_app.src.cli cleanup
 ```
 
-- `train` never publishes by itself.
+- `train` saves a multilabel model locally. Use `train --single-label` to fit the previous multiclass probe when working with a presence-only dataset. Generation can load models from either workflow.
+- `multilabel-coverage` reads the saved annotation snapshot and local embedding index.
+  It reports present and absent window counts and distinct recording counts per species.
+  Unresolved pairs have tied votes or only unsure votes. Unassessed pairs have no saved
+  entry for that species. Both are unknown targets. Use `--snapshot` and
+  `--embedding-config` to override the defaults from `latest.json`.
 - `generate` never trains. Use `generate --model-directory path/to/model-run` to choose a particular saved classifier.
 - Generation reads the current labels and preserves the saved model's original test-recording exclusions. It creates a new selection without overwriting earlier runs.
 - Add `--cleanup` to `publish` to clean up after uploading.

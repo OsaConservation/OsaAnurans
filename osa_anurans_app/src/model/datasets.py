@@ -3,11 +3,14 @@
 import hashlib
 import logging
 from collections import Counter, defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import TypeVar
 
 from ..records import EmbeddingRow, LabelCounts
 
 logger = logging.getLogger(__name__)
+Stratum = TypeVar("Stratum", str, tuple[str, str])
 
 
 @dataclass(frozen=True)
@@ -101,18 +104,28 @@ def build_dataset(rows: list[EmbeddingRow], labels: list[LabelCounts]) -> Traini
     )
 
 
-def _test_recordings(dataset: TrainingDataset, test_fraction: float, seed: int) -> set[str]:
-    """Meet per-species recording quotas without splitting shared recordings.
+def select_test_recordings(
+    examples: Iterable[tuple[str, Stratum]],
+    test_fraction: float,
+    seed: int,
+    *,
+    protected_recordings: frozenset[str] = frozenset(),
+) -> set[str]:
+    """Meet per-label recording quotas without splitting shared recordings.
 
-    - Handle scarce species first; one-recording species have a zero test quota.
-    - Prefer recordings that keep each species' window counts near its target share.
-    - Use stable hash ordering so an unrelated new species does not reshuffle others.
+    - Handle scarce labels first; labels found in one recording have a zero test quota.
+    - Prefer recordings that keep each label's window counts near its target share.
+    - Use stable hash ordering to break ties between recordings.
     """
+    if not 0 < test_fraction < 1:
+        raise ValueError("test_fraction must be between zero and one")
     by_recording = defaultdict(Counter)
     by_species = defaultdict(set)
-    for row, species in zip(dataset.rows, dataset.labels, strict=True):
-        by_recording[row.recording_id][species] += 1
-        by_species[species].add(row.recording_id)
+    total_windows = Counter()
+    for recording_id, species in examples:
+        by_recording[recording_id][species] += 1
+        by_species[species].add(recording_id)
+        total_windows[species] += 1
     targets = {
         species: min(len(recordings) - 1, max(1, round(len(recordings) * test_fraction)))
         for species, recordings in by_species.items()
@@ -122,12 +135,11 @@ def _test_recordings(dataset: TrainingDataset, test_fraction: float, seed: int) 
         for recording in by_recording
     }
     selected, test_counts, test_windows = set(), Counter(), Counter()
-    total_windows = Counter(dataset.labels)
     for species in sorted(by_species, key=lambda item: (len(by_species[item]), item)):
         while test_counts[species] < targets[species]:
             available = [
                 recording
-                for recording in by_species[species] - selected
+                for recording in by_species[species] - selected - protected_recordings
                 if all(test_counts[item] < targets[item] for item in by_recording[recording])
             ]
             if not available:
@@ -177,7 +189,14 @@ def split_by_recording(
     if len(recordings) < 2:
         raise ValueError("Need labeled windows from at least two recordings for a held-out split")
 
-    test_recordings = _test_recordings(dataset, test_fraction, seed)
+    test_recordings = select_test_recordings(
+        (
+            (row.recording_id, label)
+            for row, label in zip(dataset.rows, dataset.labels, strict=True)
+        ),
+        test_fraction,
+        seed,
+    )
     if not test_recordings:
         logger.warning(
             "No recording can be held out while keeping every species in training. "
