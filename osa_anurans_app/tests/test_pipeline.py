@@ -93,6 +93,7 @@ def local_config(tmp_path):
         epochs=30,
         learning_rate=0.1,
         batch_size=4,
+        cv_folds=0,
     )
 
 
@@ -312,6 +313,63 @@ def test_local_training_reloads_probe_and_covers_every_window_species(
     assert metrics["test"]["accuracy"] == 1
     assert not (run_dir / "candidates.jsonl").exists()
     assert metadata["model_directory"] == str(run_dir.resolve())
+
+
+def test_multilabel_cv_exports_grouped_scores_and_saves_thresholds(local_config, monkeypatch):
+    from osa_anurans_app.src.model import multilabel_train
+
+    labels = import_binary_labels(local_config)
+    with Catalog(local_config.artifacts / "catalog.sqlite") as catalog:
+        rows = catalog.embedding_rows(TinyBackend.config_id)
+    known = {label.window_id for label in labels}
+    unknown_window = next(row.window_id for row in rows if row.window_id not in known)
+    labels += [
+        LabelCounts(unknown_window, "A"),
+        LabelCounts(rows[0].window_id, "RARE", present=1),
+        LabelCounts(rows[1].window_id, "RARE", absent=1),
+    ]
+    snapshot = save_snapshot(local_config.artifacts / "cv-labels", labels, "test")
+    config = replace(local_config, cv_folds=5, epochs=8)
+    fitted_recordings = []
+    fit_probe = multilabel_train._fit_probe
+
+    def record_fit(data, config, device):
+        fitted_recordings.append({row.recording_id for row in data.rows})
+        return fit_probe(data, config, device)
+
+    monkeypatch.setattr(multilabel_train, "_fit_probe", record_fit)
+    run = train_local(config, snapshot=snapshot)
+    artifact = load_artifact(run)
+    summary = json.loads((run / "cv_summary.json").read_text())
+    scores = np.load(run / "cv_pred_probs.npy")
+    targets = np.load(run / "cv_targets.npy")
+    with (run / "cv_examples.csv").open(newline="", encoding="utf-8") as handle:
+        examples = list(csv.DictReader(handle))
+    with (run / "split.csv").open(newline="", encoding="utf-8") as handle:
+        held_out = {row["recording_id"] for row in csv.DictReader(handle) if row["partition"] == "test"}
+
+    assert summary["requested_folds"] == 5
+    assert summary["actual_folds"] == 4
+    assert scores.shape == targets.shape == (len(examples), len(artifact.species_ids))
+    folds_by_recording = {}
+    for row in examples:
+        recording, fold = row["recording_id"], row["validation_fold"]
+        assert recording not in held_out and fold
+        assert folds_by_recording.setdefault(recording, fold) == fold
+        assert recording not in fitted_recordings[int(fold) - 1]
+    assert len(fitted_recordings) == summary["actual_folds"] + 1
+    assert not held_out.intersection(fitted_recordings[-1])
+    assert len({row["window_id"] for row in examples}) == len(examples)
+    unknown = next(i for i, row in enumerate(examples) if row["window_id"] == unknown_window)
+    assert targets[unknown].tolist() == [-1, -1, -1]
+    assert np.isfinite(scores[unknown, :2]).all()
+    assert np.isnan(scores[unknown, 2])
+    assert summary["thresholds"]["RARE"]["method"] == "insufficient_positive_or_negative_recordings"
+    assert summary["thresholds"]["A"]["method"] == "oof_max_f1"
+    assert artifact.thresholds["RARE"] == 0.5
+    assert artifact.thresholds["A"] == summary["thresholds"]["A"]["threshold"]
+    metrics = json.loads((run / "metrics.json").read_text())
+    assert metrics["test"]["per_class"]["A"]["threshold"] == artifact.thresholds["A"]
 
 
 def test_generation_reuses_legacy_model_split_with_current_labels(local_config, monkeypatch):

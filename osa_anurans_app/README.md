@@ -222,6 +222,8 @@ osa_anurans_app/
 - **Consensus:** count present vs. absent votes; ignore unsure. A strict majority wins; ties stay unknown. Repeated submissions count as additional votes.
 - **Training:** the default multilabel probe learns an independent presence probability for each species. It uses resolved present and absent pairs, including windows with several present species. Unknown pairs are masked in the loss and metrics. A species needs examples of both responses to get a model output.
 - **Test split:** keep whole recordings together, targeting roughly 80% training / 20% test per species and response. If a response occurs in just one recording, keep that recording in training. Shared recordings can limit test coverage.
+- **Cross-validation:** by default, split the training recordings into up to five grouped folds. Each fold scores its held-out recordings, including unknown pairs on annotated windows. Species missing either response in a fold's training data receive no scores in that fold.
+- **Thresholds:** maximize F1 per species using out-of-fold scores on known pairs, breaking ties in favor of the higher cutoff. Species with fewer than two recordings for either response or incomplete known-pair predictions use 0.5. Fit the final probe on the full training partition and apply the saved thresholds when evaluating the outer test set.
 - **Similarity:** find clips close to positive examples in embedding space.
 - **Uncertainty:** find clips the classifier is less certain about. This is a heuristic, not calibrated confidence.
 - **Mix:** fewer positive recordings means more similarity candidates. The default similarity fraction is `25 / (25 + positive_recordings)`.
@@ -259,6 +261,8 @@ repository root.
 ```
 
 - `train` saves a multilabel model locally. Use `train --single-label` to fit the previous multiclass probe when working with a presence-only dataset. Generation can load models from either workflow.
+- Set `[training].cv_folds` in the config or use `train --cv-folds 3` to change the fold count. Use `0` to disable CV and use 0.5 thresholds. A five-fold run fits up to five fold probes plus the final probe.
+- CV runs save `cv_examples.csv` in matrix row order, `cv_pred_probs.npy` and `cv_targets.npy` in species column order, and `cv_summary.json` with coverage and threshold decisions. Unknown targets are `-1`, unavailable scores are NaN, and the outer test recordings are excluded from these files.
 - `multilabel-coverage` reads the saved annotation snapshot and local embedding index.
   It reports present and absent window counts and distinct recording counts per species.
   Unresolved pairs have tied votes or only unsure votes. Unassessed pairs have no saved

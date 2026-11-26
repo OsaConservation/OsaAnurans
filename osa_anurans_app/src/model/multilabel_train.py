@@ -10,16 +10,16 @@ import torch
 from torch.nn import functional as F
 from torch.utils.data import DataLoader
 
-from ..config import AppConfig
+from ..config import AppConfig, validate_cv_folds
 from ..files import write_json
 from .dataloader import ProbeDataset
 from .datasets import select_test_recordings
 from .model import MULTILABEL_TASK, LinearProbe, ProbeArtifact, choose_device, save_artifact
-from .multilabel import MultilabelDataset, recording_coverage
+from .multilabel import UNKNOWN_TARGET, MultilabelDataset, recording_coverage
+from .multilabel_cv import CrossValidation
 from .train import _configuration_metadata, validate_training_settings
 
 logger = logging.getLogger(__name__)
-UNKNOWN_TARGET = -1
 
 
 def _fit_probe(train: ProbeDataset, config: AppConfig, device: str) -> LinearProbe:
@@ -65,6 +65,7 @@ def _evaluate(artifact: ProbeArtifact, dataset: ProbeDataset, batch_size: int) -
     targets = dataset.targets
     known = targets != UNKNOWN_TARGET
     predicted = np.zeros_like(known)
+    cutoffs = artifact.presence_cutoffs()
     loss_sum = 0.0
     for start, (embeddings, batch_targets) in enumerate(DataLoader(dataset, batch_size=batch_size)):
         logits = artifact.predict_logits(embeddings.numpy())
@@ -73,7 +74,9 @@ def _evaluate(artifact: ProbeArtifact, dataset: ProbeDataset, batch_size: int) -
             torch.from_numpy(logits)[batch_known], batch_targets[batch_known], reduction="sum"
         ).item()
         offset = start * batch_size
-        predicted[offset : offset + len(logits)] = logits >= 0
+        predicted[offset : offset + len(logits)] = (
+            torch.from_numpy(logits).sigmoid().numpy() >= cutoffs
+        )
 
     per_class = {}
     for index, species in enumerate(artifact.species_ids):
@@ -90,6 +93,7 @@ def _evaluate(artifact: ProbeArtifact, dataset: ProbeDataset, batch_size: int) -
             "present": positives,
             "absent": negatives,
             "predicted_present": tp + fp,
+            "threshold": float(cutoffs[index]),
             "precision": tp / (tp + fp) if tp + fp else None,
             "recall": tp / positives if positives else None,
             "f1": 2 * tp / (2 * tp + fp + fn) if positives else None,
@@ -117,13 +121,14 @@ def _report_test_results(test: dict, recording_count: int) -> None:
         test["loss"],
         100 * test["accuracy"],
     )
-    columns = "%-10s %8s %8s %10s %10s %9s %7s %12s"
+    columns = "%-10s %8s %8s %10s %9s %10s %9s %7s %12s"
     logger.info(
         columns,
         "Species",
         "Present",
         "Absent",
         "Pred. pres",
+        "Threshold",
         "Precision",
         "Recall",
         "F1",
@@ -145,6 +150,7 @@ def _report_test_results(test: dict, recording_count: int) -> None:
             values["present"],
             values["absent"],
             values["predicted_present"],
+            f"{values['threshold']:.3f}",
             precision,
             recall,
             f1,
@@ -152,7 +158,9 @@ def _report_test_results(test: dict, recording_count: int) -> None:
         )
 
 
-def _partition(dataset: MultilabelDataset, species_ids: tuple[str, ...], held_out: set[str]):
+def _partition(
+    dataset: MultilabelDataset, species_ids: tuple[str, ...], held_out: set[str], *, cv: bool
+):
     """Build one target vector per window with at least one usable known pair."""
     columns = {species: index for index, species in enumerate(species_ids)}
     targets_by_window = defaultdict(list)
@@ -166,7 +174,8 @@ def _partition(dataset: MultilabelDataset, species_ids: tuple[str, ...], held_ou
         rows = [
             row
             for row in dataset.rows.values()
-            if row.window_id in targets_by_window and (row.recording_id in held_out) == test
+            if (row.recording_id in held_out) == test
+            and (row.window_id in targets_by_window or (cv and not test))
         ]
         targets = np.full((len(rows), len(species_ids)), UNKNOWN_TARGET, dtype=np.float32)
         for index, row in enumerate(rows):
@@ -174,6 +183,48 @@ def _partition(dataset: MultilabelDataset, species_ids: tuple[str, ...], held_ou
                 targets[index, column] = value
         partitions.append(ProbeDataset(rows, targets))
     return partitions
+
+
+def _known_examples(dataset: ProbeDataset) -> ProbeDataset:
+    indices = np.flatnonzero((dataset.targets != UNKNOWN_TARGET).any(axis=1))
+    return ProbeDataset([dataset.rows[index] for index in indices], dataset.targets[indices])
+
+
+def _run_cv(
+    train: ProbeDataset, species_ids: tuple[str, ...], config: AppConfig, device: str
+) -> CrossValidation:
+    cv = CrossValidation.plan(train.rows, train.targets, config.cv_folds, config.seed)
+    for fold, fit_indices, validation in cv.partitions():
+        targets = train.targets[fit_indices]
+        columns = np.flatnonzero((targets == 1).any(axis=0) & (targets == 0).any(axis=0))
+        if not len(columns):
+            logger.warning("CV fold %d has no species with both targets in training", fold)
+            continue
+        examples = _known_examples(
+            ProbeDataset([train.rows[index] for index in fit_indices], targets[:, columns])
+        )
+        fold_species = tuple(species_ids[index] for index in columns)
+        logger.info(
+            "CV fold %d | %d training windows | %d validation windows | %d species",
+            fold,
+            len(examples),
+            len(validation),
+            len(columns),
+        )
+        model = _fit_probe(examples, config, device)
+        artifact = ProbeArtifact(
+            model,
+            fold_species,
+            train.rows[0].config_id,
+            f"fold-{fold}",
+            device,
+            task=MULTILABEL_TASK,
+        )
+        for start in range(0, len(validation), config.batch_size):
+            indices = validation[start : start + config.batch_size]
+            vectors = train.store.read_batch([train.rows[index] for index in indices])
+            cv.probabilities[np.ix_(indices, columns)] = artifact.predict_probabilities(vectors)
+    return cv
 
 
 def _write_split(path: Path, species_ids: tuple[str, ...], train: ProbeDataset, test: ProbeDataset):
@@ -202,6 +253,7 @@ def train_multilabel_classifier(
 ) -> set[str] | None:
     """Save a probe and return its holdout, or None when no species has both targets."""
     validate_training_settings(output_dir, config)
+    validate_cv_folds(config.cv_folds)
     if not dataset.embedding_windows:
         raise ValueError(f"No local embeddings for configuration {dataset.config_id}")
     coverage = recording_coverage(dataset)
@@ -233,12 +285,29 @@ def train_multilabel_classifier(
         config.seed,
         protected_recordings=frozenset(similarity_recordings.values()),
     )
-    train, test = _partition(dataset, species_ids, held_out)
+    train, test = _partition(dataset, species_ids, held_out, cv=bool(config.cv_folds))
     device = choose_device(config.device)
+    cv = None
+    threshold_report = {}
+    if config.cv_folds:
+        cv = _run_cv(train, species_ids, config, device)
+        threshold_report = cv.threshold_report(species_ids)
+        train = _known_examples(train)
+        logger.info(
+            "Selected out-of-fold thresholds for %d/%d species",
+            sum(item["method"] == "oof_max_f1" for item in threshold_report.values()),
+            len(species_ids),
+        )
     logger.info("Multilabel probe device %s, species %s", device, ", ".join(species_ids))
     model = _fit_probe(train, config, device)
     artifact = ProbeArtifact(
-        model, species_ids, dataset.config_id, output_dir.name, device, task=MULTILABEL_TASK
+        model,
+        species_ids,
+        dataset.config_id,
+        output_dir.name,
+        device,
+        task=MULTILABEL_TASK,
+        thresholds={species: item["threshold"] for species, item in threshold_report.items()},
     )
     metrics = {
         "task": MULTILABEL_TASK,
@@ -254,5 +323,7 @@ def train_multilabel_classifier(
     write_json(output_dir / "skipped_species.json", skipped)
     write_json(output_dir / "config.json", _configuration_metadata(config))
     _write_split(output_dir / "split.csv", species_ids, train, test)
+    if cv is not None:
+        cv.save(output_dir, species_ids, threshold_report)
     _report_test_results(metrics["test"], len(held_out))
     return held_out

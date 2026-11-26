@@ -108,8 +108,12 @@ def parser() -> argparse.ArgumentParser:
         command.add_argument("--snapshot", type=Path)
         command.add_argument("--embedding-config")
         if action == "train":
-            command.add_argument(
+            mode = command.add_mutually_exclusive_group()
+            mode.add_argument(
                 "--single-label", action="store_true", help="Use the legacy multiclass probe"
+            )
+            mode.add_argument(
+                "--cv-folds", type=int, help="Override grouped CV fold count (0 disables CV)"
             )
         if action == "generate":
             command.add_argument(
@@ -360,6 +364,8 @@ def execute(args, config, interactive: bool = False) -> None:
         return
     if args.action not in {"train", "both"}:
         return
+    if getattr(args, "cv_folds", None) is not None:
+        config = replace(config, cv_folds=args.cv_folds)
     directory = train_local(
         config,
         snapshot=getattr(args, "snapshot", None),

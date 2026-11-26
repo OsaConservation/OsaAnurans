@@ -7,6 +7,8 @@ from pathlib import Path
 from ..annotations import load_reference_seed_pairs
 from ..records import EmbeddingRow, LabelCounts
 
+UNKNOWN_TARGET = -1
+
 
 @dataclass(frozen=True)
 class MultilabelDataset:
