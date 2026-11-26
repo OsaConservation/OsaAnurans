@@ -10,6 +10,7 @@ Commands:
 - import: Save window WAVs and embeddings; optional CSV for one-time seed labels.
 - train: Train a classifier and save train/test results locally.
 - multilabel-coverage: Report local multilabel recording coverage.
+- expert-suggestions: Rank expert annotation suggestions from saved CV results.
 - generate: Generate candidates using saved labels and an optional saved classifier.
 - both: Import audio, train, and generate candidates locally.
 - status: Show local catalog counts.
@@ -122,6 +123,14 @@ def parser() -> argparse.ArgumentParser:
                 help="Saved classifier run; defaults to the latest compatible model",
             )
     commands.add_parser("status", help="Show local catalog counts")
+    expert = commands.add_parser(
+        "expert-suggestions", help="Rank possible label issues and unassessed species locally"
+    )
+    expert.add_argument(
+        "--model-directory", type=Path, help="Saved CV run; defaults to the latest classifier"
+    )
+    expert.add_argument("--min-presence", type=float, default=0.5)
+    expert.add_argument("--limit-per-species", type=int, default=20)
     commands.add_parser("cloud-usage", help="Show Google Cloud usage and remaining budgets")
     commands.add_parser("refresh", help="Fetch BigQuery answers and save a consensus snapshot")
     browse = commands.add_parser("browse", help="Browse saved annotations and local audio")
@@ -265,6 +274,20 @@ def execute(args, config, interactive: bool = False) -> None:
         from .cloud.usage import display_cloud_usage
 
         display_cloud_usage(config)
+        return
+    if args.action == "expert-suggestions":
+        from .expert_suggestions import generate_expert_suggestions
+
+        output = generate_expert_suggestions(
+            config,
+            model_directory=args.model_directory,
+            min_presence=args.min_presence,
+            limit_per_species=args.limit_per_species,
+        )
+        summary = json.loads((output / "summary.json").read_text(encoding="utf-8"))
+        print(f"Cleanlab label issues: {summary['label_issues']}")
+        print(f"Unassessed species suggestions: {summary['unassessed_suggestions']}")
+        print("Expert suggestions saved:", output)
         return
     if args.action == "browse":
         from .annotation_browser_server import run_browser

@@ -250,6 +250,9 @@ repository root.
 # Generate candidates separately, reusing the latest compatible classifier.
 .\osa_anurans_app\.venv\Scripts\python.exe -m osa_anurans_app.src.cli generate
 
+# Rank expert annotation suggestions from saved out-of-fold scores.
+.\osa_anurans_app\.venv\Scripts\python.exe -m osa_anurans_app.src.cli expert-suggestions
+
 # Import labeled audio and optional references.
 .\osa_anurans_app\.venv\Scripts\python.exe -m osa_anurans_app.src.cli add-species --manifest osa_anurans_app/inputs/species.json
 
@@ -263,6 +266,8 @@ repository root.
 - `train` saves a multilabel model locally. Use `train --single-label` to fit the previous multiclass probe when working with a presence-only dataset. Generation can load models from either workflow.
 - Set `[training].cv_folds` in the config or use `train --cv-folds 3` to change the fold count. Use `0` to disable CV and use 0.5 thresholds. A five-fold run fits up to five fold probes plus the final probe.
 - CV runs save `cv_examples.csv` in matrix row order, `cv_pred_probs.npy` and `cv_targets.npy` in species column order, and `cv_summary.json` with coverage and threshold decisions. Unknown targets are `-1`, unavailable scores are NaN, and the outer test recordings are excluded from these files.
+- `expert-suggestions` uses the selected CV run's original annotation snapshot. It writes a ranked `suggestions.csv` and a coverage `summary.json` under `outputs/expert-suggestions/`. Cleanlab flags resolved pairs with enough recording coverage. Unassessed suggestions come from windows with at least one resolved annotation and no vote record for the suggested species. Tied and unsure-only pairs are omitted, as are reference seed pairs.
+- Use `expert-suggestions --model-directory path/to/run` to select a saved CV run. `--min-presence` (default `0.5`) and `--limit-per-species` (default `20`) control unassessed suggestions. Cleanlab label issues are listed first. Scores are model evidence for an annotator to check.
 - `multilabel-coverage` reads the saved annotation snapshot and local embedding index.
   It reports present and absent window counts and distinct recording counts per species.
   Unresolved pairs have tied votes or only unsure votes. Unassessed pairs have no saved
