@@ -76,6 +76,42 @@ Choose **Browse annotations** in the opening menu, or run:
 - Use `browse --snapshot <directory>` for an older snapshot, or `browse --port 8123`
   if the default port 8765 is occupied. Selecting an older snapshot leaves training defaults unchanged.
 
+### Expert annotation queue
+
+1. Run `expert-suggestions` to generate a local report.
+2. Open the URL printed by `browse` and select **Expert annotation queue**. From another
+   machine on the LAN, replace `127.0.0.1` with the host's private IP address.
+3. Enter **Expert Name** and select **Start review**. Listen and draft **Present**,
+   **Absent**, or **Unsure**, then select **Save review** to submit the clip's answers.
+4. Open **Add another species** to cycle a species through green (present), red (absent),
+   and grey (unsure). Previously present species start green. Confirm those prefilled
+   answers explicitly to save them as part of your review.
+
+The queue uses the newest completed suggestion report. Use **Suggestion type** to
+work through possible label issues or possible additional species. Use **Progress**
+to revisit saved suggestions. Enter the same expert name to resume the current
+report with your most recent saved answer per species. Named answers append to
+the `expert_annotations` table in `outputs/expert-decisions.sqlite`. Starting the
+new browser removes the old replace-in-place decisions. Expert answers remain local.
+
+### Merge standard and expert annotations
+
+`train`, `multilabel-coverage`, and `generate` automatically use a frozen merged
+snapshot when expert answers exist. For each window and species, expert answers
+take precedence. Every expert present or absent vote counts, and unsure votes
+contribute neither. Tied or unsure-only expert results stay unknown in training,
+even if standard votes resolve the pair. Other species on the clip retain their
+standard consensus.
+
+Run `merge-annotations` to export a snapshot without training, and open it with
+`browse --snapshot <merged-directory>` to filter by provenance. The export keeps
+original rows and expert rows in `answers.jsonl`, tagged `standard_annotation` or
+`expert_review` in `provenance_title`. If a source contains only consensus counts,
+those counts remain available in the original snapshot identified in `merge.json`.
+`expert_ties.csv` lists tied and unsure-only window–species pairs. A merged snapshot
+can be supplied explicitly to `train --snapshot` to reproduce its label inputs.
+Anyone who can reach the browser port can save expert decisions.
+
 ## Import labeled clips or add a species
 
 Edit `osa_anurans_app/inputs/species.json`, then choose **Import labeled audio**.

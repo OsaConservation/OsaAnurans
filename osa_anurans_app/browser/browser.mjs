@@ -5,12 +5,13 @@ export function annotatorLabel(row) {
     return row.annotator_name?.trim() || missing;
 }
 
-export function filterRows(rows, { species = "", response = "", annotator = "", search = "" } = {}) {
+export function filterRows(rows, { species = "", response = "", annotator = "", provenance = "", search = "" } = {}) {
     const query = search.trim().toLowerCase();
     return rows.filter((row) =>
         (!species || row.species_id === species) &&
         (!response || row.response === response) &&
         (!annotator || annotatorLabel(row) === annotator) &&
+        (!provenance || (row.provenance_title ?? "standard_annotation") === provenance) &&
         (!query || `${row.recording_filename ?? ""} ${row.window_id ?? ""}`.toLowerCase().includes(query)));
 }
 
@@ -45,6 +46,7 @@ export async function startBrowser() {
         "result-count", "previous-page", "next-page", "page-status", "clip-audio",
         "spectrogram", "media-status", "selected-title", "selected-summary", "annotation-details",
         "snapshot-status", "load-status",
+        "provenance-filter", "provenance-filter-label",
     ].map((id) => [id, byId(id)]));
     let rows = [];
     let filtered = [];
@@ -94,6 +96,9 @@ export async function startBrowser() {
         addDetail("Annotation ID", row.annotation_id);
         addDetail("Window ID", row.window_id);
         addDetail("Annotator ID", row.annotator_id);
+        if (row.provenance_title) {
+            addDetail("Provenance", row.provenance_title === "expert_review" ? "Expert review" : "Standard annotation");
+        }
         if (sameMedia) return;
         if (!row.audio_url) {
             elements["media-status"].textContent = "Local audio is unavailable for this clip. The annotation is still shown.";
@@ -190,12 +195,13 @@ export async function startBrowser() {
             species: elements["species-filter"].value,
             response: elements["response-filter"].value,
             annotator: elements["annotator-filter"].value,
+            provenance: elements["provenance-filter"].value,
             search: elements.search.value,
         });
         renderRows();
     }
 
-    for (const id of ["species-filter", "response-filter", "annotator-filter"]) {
+    for (const id of ["species-filter", "response-filter", "annotator-filter", "provenance-filter"]) {
         elements[id].addEventListener("change", applyFilters);
     }
     elements.search.addEventListener("input", applyFilters);
@@ -216,6 +222,7 @@ export async function startBrowser() {
         const data = await response.json();
         snapshotMessage = data.message || "";
         rows = sortRows(data.annotations);
+        elements["provenance-filter-label"].hidden = !rows.some((row) => row.provenance_title);
         elements["snapshot-status"].textContent = `Saved ${formatDate(data.snapshot.created_at)} · ${data.snapshot.source || "Saved snapshot"} · Dates use your browser’s local timezone.`;
         elements["snapshot-status"].title = data.snapshot.path || "";
         for (const [id, values] of [

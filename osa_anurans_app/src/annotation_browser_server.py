@@ -1,13 +1,15 @@
-"""Serve saved annotations and their WAVs on the loopback interface."""
+"""Serve saved annotations and their WAVs on the local network."""
 
 import json
 import re
+import sqlite3
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from .annotation_browser import BrowserData, load_browser_data
 from .config import AppConfig
+from .expert_queue import ExpertQueue
 
 APP_ROOT = Path(__file__).resolve().parents[1]
 SHARED_MODULES = (
@@ -40,8 +42,10 @@ def _byte_range(header: str, size: int) -> tuple[int, int]:
     return start, end
 
 
-def make_server(data: BrowserData, port: int = 0) -> ThreadingHTTPServer:
-    """Create a loopback server; the caller owns serving and closing it."""
+def make_server(
+    data: BrowserData, port: int = 0, *, expert: ExpertQueue | None = None
+) -> ThreadingHTTPServer:
+    """Create a LAN-accessible server; the caller owns serving and closing it."""
     if type(port) is not int or not 0 <= port <= 65535:
         raise ValueError("Port must be an integer between 0 and 65535")
     assets = {
@@ -55,6 +59,11 @@ def make_server(data: BrowserData, port: int = 0) -> ThreadingHTTPServer:
         },
     }
     payload = json.dumps(data.payload, ensure_ascii=False).encode("utf-8")
+    expert_assets = {
+        "/expert": ("expert.html", "text/html; charset=utf-8"),
+        "/expert/queue.mjs": ("expert.mjs", "text/javascript"),
+        "/expert/queue.css": ("expert.css", "text/css"),
+    }
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -65,6 +74,68 @@ def make_server(data: BrowserData, port: int = 0) -> ThreadingHTTPServer:
 
         def do_HEAD(self):
             self._serve(head=True)
+
+        def do_POST(self):
+            if self.path != "/api/expert/decision":
+                self.send_error(501, "Unsupported method")
+                return
+            if expert is None:
+                self.send_error(404, "Expert queue is unavailable")
+                return
+            origin = self.headers.get("Origin")
+            if origin is not None and origin != f"http://{self.headers.get('Host')}":
+                self.send_error(403, "Expert decisions require the same origin")
+                return
+            if self.headers.get_content_type() != "application/json":
+                self.send_error(415, "Expected JSON")
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 16384:
+                    raise ValueError("Invalid expert decision size")
+                decision = expert.save(json.loads(self.rfile.read(length)))
+            except FileNotFoundError:
+                self._expert_json(404, {"error": "Expert suggestion report is unavailable"})
+            except ValueError as exc:
+                self._expert_json(400, {"error": str(exc)})
+            except (OSError, sqlite3.Error):
+                self._expert_json(500, {"error": "Could not save the expert decision"})
+            else:
+                self._expert_json(200, decision)
+
+        def _expert_json(self, status, value, *, head=False):
+            body = json.dumps(value, ensure_ascii=False).encode("utf-8")
+            self._headers(status, "application/json; charset=utf-8", len(body))
+            if not head:
+                self.wfile.write(body)
+
+        def _serve_expert(self, path, *, head):
+            if expert is None:
+                self.send_error(404, "Expert queue is unavailable")
+                return
+            if path == "/api/expert":
+                name = self.headers.get("X-Expert-Name")
+                try:
+                    value = expert.payload(unquote(name) if name is not None else None)
+                except (OSError, ValueError, KeyError, sqlite3.Error):
+                    self._expert_json(500, {"error": "Could not read the expert queue"}, head=head)
+                else:
+                    self._expert_json(200, value, head=head)
+                return
+            if path in expert_assets:
+                name, content_type = expert_assets[path]
+                self._file(APP_ROOT / "browser" / name, content_type, head=head)
+                return
+            match = re.fullmatch(r"/expert/media/([^/]+)/([^/]+)\.wav", path)
+            if match:
+                try:
+                    media = expert.media(*match.groups())
+                except (OSError, ValueError, KeyError, sqlite3.Error):
+                    media = None
+                if media is not None:
+                    self._file(media, "audio/wav", head=head, ranges=True)
+                    return
+            self.send_error(404, "Expert queue resource not found")
 
         def _headers(self, status, content_type, length, extra=()):
             self.send_response(status)
@@ -78,6 +149,9 @@ def make_server(data: BrowserData, port: int = 0) -> ThreadingHTTPServer:
 
         def _serve(self, *, head):
             path = unquote(urlsplit(self.path).path)
+            if path in {"/expert", "/api/expert"} or path.startswith("/expert/"):
+                self._serve_expert(path, head=head)
+                return
             if path == "/api/data":
                 self._headers(200, "application/json; charset=utf-8", len(payload))
                 if not head:
@@ -131,7 +205,6 @@ def make_server(data: BrowserData, port: int = 0) -> ThreadingHTTPServer:
                     pass
 
     try:
-        # return _BrowserServer(("127.0.0.1", port), Handler)
         return _BrowserServer(("0.0.0.0", port), Handler)
     except OSError as exc:
         raise OSError(f"Cannot start annotation browser on port {port}: {exc}. Try --port.") from exc
@@ -140,7 +213,9 @@ def make_server(data: BrowserData, port: int = 0) -> ThreadingHTTPServer:
 def run_browser(config: AppConfig, snapshot: Path | None = None, port: int = 8765) -> None:
     """Load once, print a URL, and serve until Ctrl+C, closing all server resources."""
     data = load_browser_data(config, snapshot)
-    with make_server(data, port) as server:
+    expert = ExpertQueue(config.artifacts)
+    expert.discard_legacy_decisions()
+    with make_server(data, port, expert=expert) as server:
         print(f"Annotation browser: http://127.0.0.1:{server.server_port}/", flush=True)
         print("Open this URL in a browser. Ctrl+C stops the server.", flush=True)
         server.serve_forever()

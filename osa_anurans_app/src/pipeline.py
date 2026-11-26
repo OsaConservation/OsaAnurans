@@ -557,8 +557,26 @@ def refresh_annotations(config: AppConfig, bq) -> Path:
     return snapshot
 
 
+def merge_annotations_local(config: AppConfig, *, snapshot: Path | None = None) -> Path:
+    """Export the current standard snapshot and expert votes for local browsing or reuse."""
+    from .annotation_merge import merge_annotation_snapshot
+
+    if snapshot is None:
+        latest_path = config.artifacts / "latest.json"
+        latest = json.loads(latest_path.read_text(encoding="utf-8")) if latest_path.is_file() else {}
+        if not latest.get("snapshot"):
+            raise ValueError("No saved annotation snapshot. Run refresh or specify --snapshot.")
+        snapshot = Path(latest["snapshot"])
+    return merge_annotation_snapshot(
+        snapshot, config.artifacts, config.artifacts / "merged-annotations" / new_run_id(),
+        force=True,
+    )
+
+
 def _local_model_inputs(config, snapshot=None, config_id=None, *, read_only=False):
     """Resolve saved labels and embeddings without reading original recordings."""
+    from .annotation_merge import merge_annotation_snapshot
+
     latest_path = config.artifacts / "latest.json"
     latest = json.loads(latest_path.read_text(encoding="utf-8")) if latest_path.exists() else {}
     snapshot = snapshot or (Path(latest["snapshot"]) if latest.get("snapshot") else None)
@@ -574,6 +592,9 @@ def _local_model_inputs(config, snapshot=None, config_id=None, *, read_only=Fals
     with Catalog(catalog_path, read_only=read_only) as catalog:
         rows = catalog.embedding_rows(config_id)
 
+    snapshot = merge_annotation_snapshot(
+        snapshot, config.artifacts, config.artifacts / "merged-annotations" / new_run_id()
+    )
     labels = load_snapshot(snapshot)
     return rows, labels, snapshot, config_id
 

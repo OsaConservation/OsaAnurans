@@ -372,6 +372,83 @@ def test_multilabel_cv_exports_grouped_scores_and_saves_thresholds(local_config,
     assert metrics["test"]["per_class"]["A"]["threshold"] == artifact.thresholds["A"]
 
 
+def test_training_merges_expert_votes_and_freezes_tie_artifact(local_config):
+    from pathlib import Path
+
+    from osa_anurans_app.src.expert_queue import ExpertQueue
+    from osa_anurans_app.src.pipeline import merge_annotations_local
+
+    labels = import_binary_labels(local_config)
+    windows = [label.window_id for label in labels if label.species_id == "A" and label.present]
+    majority, tied, unsure = windows[:3]
+    snapshot = save_snapshot(
+        local_config.artifacts / "standard",
+        labels,
+        "test",
+        raw_answers=[{
+            "annotation_id": "ordinary-id",
+            "window_id": majority,
+            "query_species_id": "A",
+            "response": "present",
+            "annotator_id": "eoin-template-seed",
+        }],
+    )
+    queue = ExpertQueue(local_config.artifacts)
+    report_id = "20261126T120000Z-0123abcd"
+    report = queue.reports / report_id
+    report.mkdir(parents=True)
+    write_json(report / "summary.json", {})
+    with (report / "suggestions.csv").open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["window_id", "species_id"])
+        writer.writerows((window, "A") for window in windows[:3])
+
+    def save(index, window, response):
+        queue.save({
+            "report_id": report_id,
+            "window_id": window,
+            "expert_name": f"Expert {index}",
+            "submission_id": f"{index:032x}",
+            "answers": {"A": response},
+        })
+
+    save(1, majority, "absent")
+    save(2, majority, "absent")
+    save(3, majority, "present")
+    save(4, tied, "absent")
+    save(5, tied, "present")
+    save(6, unsure, "unsure")
+    run = train_local(replace(local_config, epochs=1), snapshot=snapshot)
+    selected = Path(json.loads((run / "annotations.json").read_text())["snapshot"])
+    effective = {(label.window_id, label.species_id): label.response for label in load_snapshot(selected)}
+    assert [effective[window, "A"] for window in windows[:3]] == ["absent", None, None]
+    assert effective[majority, "B"] == "absent"
+    assert load_snapshot(snapshot) == sorted(labels, key=lambda label: (label.window_id, label.species_id))
+    with (selected / "expert_ties.csv").open(newline="", encoding="utf-8") as handle:
+        assert {row["window_id"]: row["reason"] for row in csv.DictReader(handle)} == {
+            tied: "tie", unsure: "unsure_only",
+        }
+    with (run / "split.csv").open(newline="", encoding="utf-8") as handle:
+        targets = {row["window_id"]: row["target"] for row in csv.DictReader(handle)
+                   if row["species_id"] == "A"}
+    assert targets[majority] == "absent"
+    assert tied not in targets and unsure not in targets
+    answers = list(map(json.loads, (selected / "answers.jsonl").read_text().splitlines()))
+    assert answers[0]["annotation_id"] == "ordinary-id"
+    assert answers[0]["annotator_id"] == "eoin-template-seed"
+    assert answers[0]["provenance_title"] == "standard_annotation"
+    assert len({row["annotation_id"] for row in answers}) == len(answers) == 7
+    assert all(row["provenance_title"] == "expert_review" for row in answers[1:])
+
+    save(7, tied, "present")
+    assert merge_annotations_local(local_config, snapshot=selected) == selected
+    rebuilt = merge_annotations_local(local_config, snapshot=snapshot)
+    rebuilt_answers = list(map(json.loads, (rebuilt / "answers.jsonl").read_text().splitlines()))
+    assert rebuilt_answers[:-1] == answers
+    assert next(label for label in load_snapshot(rebuilt) if label.window_id == tied
+                and label.species_id == "A").response == "present"
+
+
 def test_generation_reuses_legacy_model_split_with_current_labels(local_config, monkeypatch):
     from pathlib import Path
 

@@ -11,6 +11,7 @@ Commands:
 - train: Train a classifier and save train/test results locally.
 - multilabel-coverage: Report local multilabel recording coverage.
 - expert-suggestions: Rank expert annotation suggestions from saved CV results.
+- merge-annotations: Export standard and expert answers with effective consensus.
 - generate: Generate candidates using saved labels and an optional saved classifier.
 - both: Import audio, train, and generate candidates locally.
 - status: Show local catalog counts.
@@ -123,6 +124,8 @@ def parser() -> argparse.ArgumentParser:
                 help="Saved classifier run; defaults to the latest compatible model",
             )
     commands.add_parser("status", help="Show local catalog counts")
+    merge = commands.add_parser("merge-annotations", help="Export pooled standard and expert answers")
+    merge.add_argument("--snapshot", type=Path)
     expert = commands.add_parser(
         "expert-suggestions", help="Rank possible label issues and unassessed species locally"
     )
@@ -274,6 +277,13 @@ def execute(args, config, interactive: bool = False) -> None:
         from .cloud.usage import display_cloud_usage
 
         display_cloud_usage(config)
+        return
+    if args.action == "merge-annotations":
+        from .pipeline import merge_annotations_local
+
+        output = merge_annotations_local(config, snapshot=args.snapshot)
+        print("Merged annotation snapshot:", output)
+        print("Expert ties:", output / "expert_ties.csv")
         return
     if args.action == "expert-suggestions":
         from .expert_suggestions import generate_expert_suggestions
