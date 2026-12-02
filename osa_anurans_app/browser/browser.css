@@ -51,3 +51,4 @@ dt { color: #718078; margin-top: 12px; }
 dd { margin: 3px 0 0; overflow-wrap: anywhere; }
 @media (max-width: 1050px) { .workspace { grid-template-columns: 1fr; } .clip-panel { position: static; } .filters { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 560px) { header, main { padding: 20px 14px; } .filters { grid-template-columns: 1fr; } .results-heading { align-items: start; flex-direction: column; } }
+@media (min-width: 1051px) { .filters:has(#provenance-filter-label:not([hidden])) { grid-template-columns: 1fr 1fr 1.2fr 1.2fr 2fr; } }

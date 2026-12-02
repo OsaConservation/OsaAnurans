@@ -11,6 +11,7 @@
   <header>
     <p class="eyebrow">Osa Anurans · Local collection</p>
     <h1>Browse annotations</h1>
+    <nav aria-label="Local annotation tools"><a href="/expert">Expert annotation queue</a></nav>
     <p id="snapshot-status">Loading saved annotations…</p>
     <details class="refresh-help"><summary>Get newer annotations</summary>
       <ol>
@@ -28,6 +29,11 @@
       <label>Species<select id="species-filter"><option value="">All species</option></select></label>
       <label>Answer<select id="response-filter"><option value="">All answers</option><option value="present">Present</option><option value="absent">Absent</option><option value="unsure">Unsure</option></select></label>
       <label>Annotator<select id="annotator-filter"><option value="">All annotators</option></select></label>
+      <label id="provenance-filter-label" hidden>Provenance<select id="provenance-filter">
+        <option value="">All sources</option>
+        <option value="standard_annotation">Standard annotation</option>
+        <option value="expert_review">Expert review</option>
+      </select></label>
       <label class="search-label">Search clips<input id="search" type="search" placeholder="Recording filename or window ID"></label>
     </section>
     <p id="load-status" role="status">Loading…</p>

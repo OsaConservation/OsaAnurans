@@ -76,6 +76,42 @@ Choose **Browse annotations** in the opening menu, or run:
 - Use `browse --snapshot <directory>` for an older snapshot, or `browse --port 8123`
   if the default port 8765 is occupied. Selecting an older snapshot leaves training defaults unchanged.
 
+### Expert annotation queue
+
+1. Run `expert-suggestions` to generate a local report.
+2. Open the URL printed by `browse` and select **Expert annotation queue**. From another
+   machine on the LAN, replace `127.0.0.1` with the host's private IP address.
+3. Enter **Expert Name** and select **Start review**. Listen and draft **Present**,
+   **Absent**, or **Unsure**, then select **Save review** to submit the clip's answers.
+4. Open **Add another species** to cycle a species through green (present), red (absent),
+   and grey (unsure). Previously present species start green. Confirm those prefilled
+   answers explicitly to save them as part of your review.
+
+The queue uses the newest completed suggestion report. Use **Suggestion type** to
+work through possible label issues or possible additional species. Use **Progress**
+to revisit saved suggestions. Enter the same expert name to resume the current
+report with your most recent saved answer per species. Named answers append to
+the `expert_annotations` table in `outputs/expert-decisions.sqlite`. Starting the
+new browser removes the old replace-in-place decisions. Expert answers remain local.
+
+### Merge standard and expert annotations
+
+`train`, `multilabel-coverage`, and `generate` automatically use a frozen merged
+snapshot when expert answers exist. For each window and species, expert answers
+take precedence. Every expert present or absent vote counts, and unsure votes
+contribute neither. Tied or unsure-only expert results stay unknown in training,
+even if standard votes resolve the pair. Other species on the clip retain their
+standard consensus.
+
+Run `merge-annotations` to export a snapshot without training, and open it with
+`browse --snapshot <merged-directory>` to filter by provenance. The export keeps
+original rows and expert rows in `answers.jsonl`, tagged `standard_annotation` or
+`expert_review` in `provenance_title`. If a source contains only consensus counts,
+those counts remain available in the original snapshot identified in `merge.json`.
+`expert_ties.csv` lists tied and unsure-only window–species pairs. A merged snapshot
+can be supplied explicitly to `train --snapshot` to reproduce its label inputs.
+Anyone who can reach the browser port can save expert decisions.
+
 ## Import labeled clips or add a species
 
 Edit `osa_anurans_app/inputs/species.json`, then choose **Import labeled audio**.
@@ -220,13 +256,31 @@ osa_anurans_app/
 ## How labels and candidates work
 
 - **Consensus:** count present vs. absent votes; ignore unsure. A strict majority wins; ties stay unknown. Repeated submissions count as additional votes.
-- **Training:** use windows with exactly one present species. Unknown, absent-only, and multiple-present windows are excluded.
-- **Test split:** keep whole recordings together, targeting roughly 80% training / 20% test per species. Single-recording species stay in training and have no held-out metrics.
+- **Training:** the default multilabel probe learns an independent presence probability for each species. It uses resolved present and absent pairs, including windows with several present species. Unknown pairs are masked in the loss and metrics. A species needs examples of both responses to get a model output.
+- **Test split:** keep whole recordings together, targeting roughly 80% training / 20% test per species and response. If a response occurs in just one recording, keep that recording in training. Shared recordings can limit test coverage.
+- **Cross-validation:** by default, split the training recordings into up to five grouped folds. Each fold scores its held-out recordings, including unknown pairs on annotated windows. Species missing either response in a fold's training data receive no scores in that fold.
+- **Thresholds:** maximize F1 per species using out-of-fold scores on known pairs, breaking ties in favor of the higher cutoff. Species with fewer than two recordings for either response or incomplete known-pair predictions use 0.5. Fit the final probe on the full training partition and apply the saved thresholds when evaluating the outer test set.
 - **Similarity:** find clips close to positive examples in embedding space.
-- **Uncertainty:** find clips the classifier is less certain about. This is a heuristic, not calibrated confidence.
+- **Species pools:** `candidate-selection.json` reports eligible, labelled, and
+  unlabelled window counts per species. Labelled windows include effective present
+  and absent consensus, including resolved reference seeds outside the holdout.
+  Unlabelled windows include unassessed, tied, and unsure-only pairs. Reference
+  seeds are excluded from both the eligible and unlabelled pools.
+- **Uncertainty:** compute Bernoulli entropy in bits for each clip–species pair.
+  A presence score of 0.5 gives maximum uncertainty (1). Scores of 0 or 1
+  give zero uncertainty. The per-species decision thresholds are separate.
+- **Composite selection:** fill the slots after similarity with 50% entropy,
+  30% density, and 20% diversity. Density uses exact cosine searches against
+  unlabelled windows, with up to 10 neighbours from distinct other recordings
+  and midpoint percentiles. Diversity is distance to the nearest window in
+  the union of resolved labels and the current species batch, including
+  similarity picks. Each composite pick joins that batch before the next
+  selection. Already labelled clips have zero diversity. Zero-norm windows
+  are skipped with a warning. The local report records both labelled-only
+  diversity and the diversity used when a clip was selected.
 - **Mix:** fewer positive recordings means more similarity candidates. The default similarity fraction is `25 / (25 + positive_recordings)`.
 - **Exclusions:** similarity skips clips already labeled present or absent for that species. Uncertainty may revisit ordinary labels. Both skip test recordings and supplied reference/template clips for that species.
-- **Small datasets:** if there are too few classes to train, report that no classifier was trained. Candidate generation can still use similarity only.
+- **Small datasets:** when no species has both responses, training saves a similarity-only run.
 - **Serving:** saved scores represent queue rank. The API samples with a preference for lower scores; separate website sessions can receive different orders.
 
 ## Individual commands
@@ -238,12 +292,18 @@ repository root.
 # Import a small sample locally.
 .\osa_anurans_app\.venv\Scripts\python.exe -m osa_anurans_app.src.cli import --limit-recordings 10
 
+# Audit the saved labels before designing multilabel training.
+.\osa_anurans_app\.venv\Scripts\python.exe -m osa_anurans_app.src.cli multilabel-coverage
+
 # Fetch votes, then train locally.
 .\osa_anurans_app\.venv\Scripts\python.exe -m osa_anurans_app.src.cli refresh
 .\osa_anurans_app\.venv\Scripts\python.exe -m osa_anurans_app.src.cli train
 
 # Generate candidates separately, reusing the latest compatible classifier.
 .\osa_anurans_app\.venv\Scripts\python.exe -m osa_anurans_app.src.cli generate
+
+# Rank expert annotation suggestions from saved out-of-fold scores.
+.\osa_anurans_app\.venv\Scripts\python.exe -m osa_anurans_app.src.cli expert-suggestions
 
 # Import labeled audio and optional references.
 .\osa_anurans_app\.venv\Scripts\python.exe -m osa_anurans_app.src.cli add-species --manifest osa_anurans_app/inputs/species.json
@@ -255,7 +315,16 @@ repository root.
 .\osa_anurans_app\.venv\Scripts\python.exe -m osa_anurans_app.src.cli cleanup
 ```
 
-- `train` never publishes by itself.
+- `train` saves a multilabel model locally. Use `train --single-label` to fit the previous multiclass probe when working with a presence-only dataset. Generation can load models from either workflow.
+- Set `[training].cv_folds` in the config or use `train --cv-folds 3` to change the fold count. Use `0` to disable CV and use 0.5 thresholds. A five-fold run fits up to five fold probes plus the final probe.
+- CV runs save `cv_examples.csv` in matrix row order, `cv_pred_probs.npy` and `cv_targets.npy` in species column order, and `cv_summary.json` with coverage and threshold decisions. Unknown targets are `-1`, unavailable scores are NaN, and the outer test recordings are excluded from these files.
+- `expert-suggestions` uses the selected CV run's original annotation snapshot. It writes a ranked `suggestions.csv` and a coverage `summary.json` under `outputs/expert-suggestions/`. Cleanlab flags resolved pairs with enough recording coverage. Unassessed suggestions come from windows with at least one resolved annotation and no vote record for the suggested species. Tied and unsure-only pairs are omitted, as are reference seed pairs.
+- Use `expert-suggestions --model-directory path/to/run` to select a saved CV run. `--min-presence` (default `0.5`) and `--limit-per-species` (default `20`) control unassessed suggestions. Cleanlab label issues are listed first. Scores are model evidence for an annotator to check.
+- `multilabel-coverage` reads the saved annotation snapshot and local embedding index.
+  It reports present and absent window counts and distinct recording counts per species.
+  Unresolved pairs have tied votes or only unsure votes. Unassessed pairs have no saved
+  entry for that species. Both are unknown targets. Use `--snapshot` and
+  `--embedding-config` to override the defaults from `latest.json`.
 - `generate` never trains. Use `generate --model-directory path/to/model-run` to choose a particular saved classifier.
 - Generation reads the current labels and preserves the saved model's original test-recording exclusions. It creates a new selection without overwriting earlier runs.
 - Add `--cleanup` to `publish` to clean up after uploading.

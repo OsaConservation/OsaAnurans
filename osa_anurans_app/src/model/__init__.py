@@ -1,1 +1,1 @@
-"""Single-label linear probe training and evaluation."""
+"""Linear probe training and evaluation."""
