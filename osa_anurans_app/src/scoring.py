@@ -1,6 +1,8 @@
-"""Species-specific review priority; lower scores are reviewed first."""
+"""Species-specific candidate scoring and similarity allocation."""
 
 import math
+
+_LN_2 = math.log(2)
 
 
 def similarity_fraction(positive_recording_count: int, balance: float = 25) -> float:
@@ -13,19 +15,11 @@ def similarity_fraction(positive_recording_count: int, balance: float = 25) -> f
 
 
 def score_candidate(probability: float, context: dict | None = None) -> float:
-    """Measure uncertainty as the distance of a species score from 50%.
-
-    Rules:
-    - Return abs(2*p - 1): zero at p=0.5, one at p=0 or p=1.
-    - Smaller scores receive annotation priority.
-    - Require a finite probability between zero and one.
-
-    Limitations:
-    - New multilabel probes return independent presence scores.
-    - Legacy multiclass probes use the same heuristic on their softmax scores.
-    - context is unused for now; later factors may include annotation counts.
-    """
+    """Return Bernoulli entropy in bits, with 1 for maximum uncertainty."""
     probability = float(probability)
     if not math.isfinite(probability) or not 0 <= probability <= 1:
         raise ValueError("Candidate probability must be finite and between zero and one")
-    return abs(2 * probability - 1)
+    if probability in (0, 1):
+        return 0.0
+    p = min(probability, 1 - probability)
+    return min(1.0, -p * math.log2(p) - (1 - p) * math.log1p(-p) / _LN_2)

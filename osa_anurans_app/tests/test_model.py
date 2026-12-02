@@ -182,8 +182,8 @@ def test_scores_are_probability_based_and_raw_logit_shift_invariant():
     with torch.no_grad():
         model.probe.bias += 100
     assert np.allclose(original, artifact.predict_probabilities(inputs))
-    assert score_candidate(0.5) == 0
-    assert score_candidate(0) == score_candidate(1) == 1
+    assert score_candidate(0.5) == 1
+    assert score_candidate(0) == score_candidate(1) == 0
     assert score_candidate(0.4) == pytest.approx(score_candidate(0.6))
     for value in [np.nan, np.inf, -0.1, 1.1]:
         with pytest.raises(ValueError):

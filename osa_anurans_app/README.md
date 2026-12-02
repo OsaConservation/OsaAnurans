@@ -261,7 +261,23 @@ osa_anurans_app/
 - **Cross-validation:** by default, split the training recordings into up to five grouped folds. Each fold scores its held-out recordings, including unknown pairs on annotated windows. Species missing either response in a fold's training data receive no scores in that fold.
 - **Thresholds:** maximize F1 per species using out-of-fold scores on known pairs, breaking ties in favor of the higher cutoff. Species with fewer than two recordings for either response or incomplete known-pair predictions use 0.5. Fit the final probe on the full training partition and apply the saved thresholds when evaluating the outer test set.
 - **Similarity:** find clips close to positive examples in embedding space.
-- **Uncertainty:** find clips the classifier is less certain about. This is a heuristic, not calibrated confidence.
+- **Species pools:** `candidate-selection.json` reports eligible, labelled, and
+  unlabelled window counts per species. Labelled windows include effective present
+  and absent consensus, including resolved reference seeds outside the holdout.
+  Unlabelled windows include unassessed, tied, and unsure-only pairs. Reference
+  seeds are excluded from both the eligible and unlabelled pools.
+- **Uncertainty:** compute Bernoulli entropy in bits for each clip–species pair.
+  A presence score of 0.5 gives maximum uncertainty (1). Scores of 0 or 1
+  give zero uncertainty. The per-species decision thresholds are separate.
+- **Composite selection:** fill the slots after similarity with 50% entropy,
+  30% density, and 20% diversity. Density uses exact cosine searches against
+  unlabelled windows, with up to 10 neighbours from distinct other recordings
+  and midpoint percentiles. Diversity is distance to the nearest window in
+  the union of resolved labels and the current species batch, including
+  similarity picks. Each composite pick joins that batch before the next
+  selection. Already labelled clips have zero diversity. Zero-norm windows
+  are skipped with a warning. The local report records both labelled-only
+  diversity and the diversity used when a clip was selected.
 - **Mix:** fewer positive recordings means more similarity candidates. The default similarity fraction is `25 / (25 + positive_recordings)`.
 - **Exclusions:** similarity skips clips already labeled present or absent for that species. Uncertainty may revisit ordinary labels. Both skip test recordings and supplied reference/template clips for that species.
 - **Small datasets:** when no species has both responses, training saves a similarity-only run.
