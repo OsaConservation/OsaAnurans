@@ -1,6 +1,7 @@
 """Produce recording-disjoint predictions and select species decision thresholds."""
 
 import csv
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -8,9 +9,29 @@ import numpy as np
 from sklearn.metrics import precision_recall_curve
 from sklearn.model_selection import GroupKFold
 
+from ..annotations import load_reference_seed_pairs
+from ..catalog import Catalog
 from ..files import write_json
 from ..records import EmbeddingRow
 from .multilabel import UNKNOWN_TARGET
+
+
+def _reference_hashes(artifacts: Path) -> set[str]:
+    hashes = set()
+    for path in (artifacts / "species-imports").glob("*/receipt.json"):
+        receipt = json.loads(path.read_text(encoding="utf-8"))
+        if receipt.get("stage") not in {"metadata_committed", "refreshed", "complete"}:
+            continue
+        reference_species = {
+            row["species_id"] for row in receipt.get("rows", {}).get("reference_media", [])
+        }
+        hashes.update(
+            entry["content_hash"]
+            for entry in receipt.get("inputs", [])
+            if entry.get("content_hash")
+            and entry.get("add_as_reference", entry["species_id"] in reference_species)
+        )
+    return hashes
 
 
 @dataclass
@@ -127,3 +148,47 @@ class CrossValidation:
                 "thresholds": threshold_report,
             },
         )
+
+    def save_binary_predictions(
+        self, directory: Path, species_ids: tuple[str, ...], threshold_report: dict,
+        *, artifacts: Path, snapshot: Path,
+    ) -> None:
+        seed_windows = {window_id for window_id, _ in load_reference_seed_pairs(snapshot)}
+        reference_hashes = _reference_hashes(artifacts)
+        thresholds = [threshold_report[species]["threshold"] for species in species_ids]
+        query = """
+            SELECT 1.0 * w.start_sample / w.sample_rate AS start_seconds,
+                   COALESCE(MIN(p.path), r.path) AS source_path, r.content_hash
+            FROM windows w
+            JOIN recordings r USING (recording_id)
+            LEFT JOIN recording_paths p USING (recording_id)
+            WHERE w.window_id = ?
+            GROUP BY w.window_id
+        """
+        with (
+            Catalog(artifacts / "catalog.sqlite", read_only=True) as catalog,
+            (directory / "cv_binary_predictions.csv").open(
+                "w", newline="", encoding="utf-8"
+            ) as handle,
+        ):
+            writer = csv.writer(handle)
+            writer.writerow([
+                "window_id", "recording_id", "validation_fold", "start_seconds",
+                "source_path", "filename", *species_ids,
+            ])
+            for row, fold, scores in zip(self.rows, self.folds, self.probabilities, strict=True):
+                if row.window_id in seed_windows:
+                    continue
+                start, source, digest = catalog.connection.execute(
+                    query, (row.window_id,)
+                ).fetchone()
+                if digest in reference_hashes:
+                    continue
+                calls = [
+                    int(float(score) >= threshold) if np.isfinite(score) else ""
+                    for score, threshold in zip(scores, thresholds, strict=True)
+                ]
+                writer.writerow([
+                    row.window_id, row.recording_id, fold if fold > 0 else "",
+                    start, source, Path(source).name, *calls,
+                ])

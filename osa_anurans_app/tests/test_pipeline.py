@@ -364,6 +364,23 @@ def test_multilabel_cv_exports_grouped_scores_and_saves_thresholds(local_config,
     assert targets[unknown].tolist() == [-1, -1, -1]
     assert np.isfinite(scores[unknown, :2]).all()
     assert np.isnan(scores[unknown, 2])
+    with (run / "cv_binary_predictions.csv").open(newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle)
+        assert reader.fieldnames == [
+            "window_id", "recording_id", "validation_fold", "start_seconds",
+            "source_path", "filename", *artifact.species_ids,
+        ]
+        binary = list(reader)
+    assert len(binary) == len(examples)
+    for row, example, probabilities in zip(binary, examples, scores, strict=True):
+        assert all(row[key] == value for key, value in example.items())
+        assert row["filename"] and float(row["start_seconds"]) >= 0
+        for species_id, probability in zip(artifact.species_ids, probabilities, strict=True):
+            expected = (
+                str(int(float(probability) >= artifact.thresholds[species_id]))
+                if np.isfinite(probability) else ""
+            )
+            assert row[species_id] == expected
     assert summary["thresholds"]["RARE"]["method"] == "insufficient_positive_or_negative_recordings"
     assert summary["thresholds"]["A"]["method"] == "oof_max_f1"
     assert artifact.thresholds["RARE"] == 0.5
@@ -549,7 +566,15 @@ def test_training_excludes_reference_pairs_from_snapshot_provenance(local_config
     snapshot = save_snapshot(
         local_config.artifacts / "references", labels, "bigquery", raw_answers=answers
     )
+    local_config = replace(local_config, cv_folds=3)
     run = train_local(local_config, snapshot=snapshot)
+    with (run / "cv_examples.csv").open(newline="", encoding="utf-8") as handle:
+        cv_windows = {row["window_id"] for row in csv.DictReader(handle)}
+    with (run / "cv_binary_predictions.csv").open(newline="", encoding="utf-8") as handle:
+        exported = {row["window_id"] for row in csv.DictReader(handle)}
+    seed_windows = {window for window, _ in references}
+    assert cv_windows & seed_windows
+    assert exported == cv_windows - seed_windows
     run = generate_candidates_local(local_config, model_directory=run, snapshot=snapshot)
     candidates = [json.loads(line) for line in (run / "candidates.jsonl").read_text().splitlines()]
     actual = {(row["window_id"], row["query_species_id"]) for row in candidates}
