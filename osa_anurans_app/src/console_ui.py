@@ -88,11 +88,12 @@ def workflow_labels(config) -> dict[str, str]:
 def _workflow_menu(selected: list[str], config):
     """Show step checkboxes and action buttons together on the opening screen."""
     checked = set(selected)
-    rows = list(STEP_LABELS) + ["continue", "browse", "cloud-usage", "exit"]
+    rows = list(STEP_LABELS) + ["continue", "browse", "inference", "cloud-usage", "exit"]
     labels = {
         **workflow_labels(config),
         "continue": "Continue",
         "exit": "Exit",
+        "inference": "Inference on unseen corpus",
         "browse": "Browse annotations (saved answers and local audio)",
         "cloud-usage": "Check Google Cloud usage",
     }

@@ -1,7 +1,6 @@
 """Produce recording-disjoint predictions and select species decision thresholds."""
 
 import csv
-import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -9,29 +8,11 @@ import numpy as np
 from sklearn.metrics import precision_recall_curve
 from sklearn.model_selection import GroupKFold
 
-from ..annotations import load_reference_seed_pairs
+from ..annotations import load_reference_hashes, load_reference_seed_pairs
 from ..catalog import Catalog
 from ..files import write_json
 from ..records import EmbeddingRow
 from .multilabel import UNKNOWN_TARGET
-
-
-def _reference_hashes(artifacts: Path) -> set[str]:
-    hashes = set()
-    for path in (artifacts / "species-imports").glob("*/receipt.json"):
-        receipt = json.loads(path.read_text(encoding="utf-8"))
-        if receipt.get("stage") not in {"metadata_committed", "refreshed", "complete"}:
-            continue
-        reference_species = {
-            row["species_id"] for row in receipt.get("rows", {}).get("reference_media", [])
-        }
-        hashes.update(
-            entry["content_hash"]
-            for entry in receipt.get("inputs", [])
-            if entry.get("content_hash")
-            and entry.get("add_as_reference", entry["species_id"] in reference_species)
-        )
-    return hashes
 
 
 @dataclass
@@ -154,7 +135,7 @@ class CrossValidation:
         *, artifacts: Path, snapshot: Path,
     ) -> None:
         seed_windows = {window_id for window_id, _ in load_reference_seed_pairs(snapshot)}
-        reference_hashes = _reference_hashes(artifacts)
+        reference_hashes = load_reference_hashes(artifacts)
         thresholds = [threshold_report[species]["threshold"] for species in species_ids]
         query = """
             SELECT 1.0 * w.start_sample / w.sample_rate AS start_seconds,

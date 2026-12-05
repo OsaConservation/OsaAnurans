@@ -137,6 +137,12 @@ def test_browse_opens_without_running_checked_steps(terminal_session, tmp_path):
     assert ui.configure_workflow(config) == "browse"
 
 
+def test_inference_opens_without_running_checked_steps(terminal_session, tmp_path):
+    config = AppConfig((tmp_path,), None, tmp_path / "artifacts")
+    terminal_session.send_text("\x1b[A" * 3 + "\r")
+    assert ui.configure_workflow(config) == "inference"
+
+
 def test_empty_selection_cannot_continue(terminal_session, tmp_path):
     config = AppConfig((tmp_path,), None, tmp_path / "artifacts")
     terminal_session.send_text("\r\x1b")

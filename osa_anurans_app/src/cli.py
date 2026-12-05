@@ -21,7 +21,7 @@ Commands:
 - refresh: Read BigQuery answers into a local label snapshot.
 - browse: Listen to saved annotation rows in a local browser.
 - add-species: Import labeled audio, local vectors, and optional cloud references.
-- inference: Reserved; not implemented.
+- inference: Score local recordings and report per-site calling activity.
 """
 
 import argparse
@@ -147,7 +147,19 @@ def parser() -> argparse.ArgumentParser:
     commands.add_parser(
         "cleanup", help="Remove cloud audio without current candidates or references"
     )
-    commands.add_parser("inference", help="Reserved for later implementation")
+    inference = commands.add_parser("inference", help="Score recordings and graph calling activity")
+    source = inference.add_mutually_exclusive_group(required=True)
+    source.add_argument("--catalog", action="store_true", help="Use already embedded corpus audio")
+    source.add_argument("--audio-dir", action="append", type=Path, help="Scan a folder recursively")
+    source.add_argument("--manifest", type=Path, help="CSV with source paths and optional metadata")
+    inference.add_argument("--model-run", type=Path)
+    inference.add_argument("--selection", choices=("unseen", "unlabeled", "all"), default="unseen")
+    inference.add_argument("--snapshot", type=Path)
+    inference.add_argument("--output-dir", type=Path)
+    inference.add_argument("--timezone", default="America/Costa_Rica")
+    inference.add_argument("--site-from-parent", action="store_true", help="Use parent folder names")
+    inference.add_argument("--dry-run", action="store_true")
+    inference.add_argument("--skip-invalid", action="store_true")
     add = commands.add_parser(
         "add-species", help="Import labeled audio and optional references to Google Cloud"
     )
@@ -259,7 +271,7 @@ def execute(args, config, interactive: bool = False) -> None:
     """Call the function for the selected command.
 
     Order:
-    1. Handle reserved, cloud, and status commands with early returns.
+    1. Handle standalone, cloud, and status commands with early returns.
     2. For import/both, save window WAVs, embeddings, and CSV-derived labels.
     3. Train and/or generate candidates as explicitly selected.
 
@@ -321,7 +333,19 @@ def execute(args, config, interactive: bool = False) -> None:
         print("Annotation snapshot:", add_species(config, load_manifest(args.manifest)))
         return
     if args.action == "inference":
-        print("This action is reserved and has not been implemented yet.")
+        from .inference import InferenceOptions, run_inference
+
+        if interactive:
+            options = InferenceOptions(catalog=True)
+        else:
+            options = InferenceOptions(
+                catalog=args.catalog, audio_dir=args.audio_dir, manifest=args.manifest,
+                model_run=args.model_run, selection=args.selection, snapshot=args.snapshot,
+                output_dir=args.output_dir, timezone=args.timezone,
+                site_from_parent=args.site_from_parent, dry_run=args.dry_run,
+                skip_invalid=args.skip_invalid,
+            )
+        run_inference(config, options)
         return
     if args.action in {"refresh", "publish", "cleanup"}:
         if args.action == "publish" and interactive:
@@ -471,7 +495,7 @@ def main(argv=None) -> int:
     4. Close the file log even if execution fails.
 
     Exit codes:
-    - 0: Action completed, including reserved-action messages.
+    - 0: Action completed.
     - 1: A handled workflow error occurred.
     - 130: Interrupted by the user; completed artifacts are retained.
 
@@ -497,7 +521,8 @@ def main(argv=None) -> int:
         interactive = args.action is None
         if not interactive:
             print("Config:", args.config.resolve())
-            display_paths(config)
+            if args.action != "inference":
+                display_paths(config)
         if interactive:
             args.action = "workflow"
         execute(args, config, interactive)

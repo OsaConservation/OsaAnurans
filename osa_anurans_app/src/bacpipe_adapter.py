@@ -27,6 +27,7 @@ MODEL_REVISION = "f10c46a68eb9fcb18abe89394893400988248a70"
 # Expected SHA-256 of the ONNX file. Verify downloaded/cached bytes before use;
 # a mismatch stops processing. Also included in the embedding configuration ID.
 CHECKPOINT_SHA256 = "4dcf71c18a147198545944bb5149697e89e3ad2e16637fa8f0edf6d13035a017"
+CHECKPOINT_FILE = Path("perch_v2/perch_v2_no_dft.onnx")
 
 
 def ensure_checkpoint(directory: Path) -> Path:
@@ -37,7 +38,7 @@ def ensure_checkpoint(directory: Path) -> Path:
     2. Hash downloaded or cached bytes and compare with CHECKPOINT_SHA256.
     3. Stop on mismatch rather than load different/corrupt weights.
     """
-    checkpoint = directory / "perch_v2" / "perch_v2_no_dft.onnx"
+    checkpoint = directory / CHECKPOINT_FILE
     if not checkpoint.is_file():
         from huggingface_hub import hf_hub_download
 
@@ -45,7 +46,7 @@ def ensure_checkpoint(directory: Path) -> Path:
         hf_hub_download(
             repo_id="vskode/bacpipe_models",
             repo_type="dataset",
-            filename="perch_v2/perch_v2_no_dft.onnx",
+            filename=CHECKPOINT_FILE.as_posix(),
             revision=MODEL_REVISION,
             local_dir=directory,
         )
@@ -120,7 +121,7 @@ class BacpipePerch:
                 "Unexpected Perch input specification; window identity policy must be reviewed"
             )
         self.batch_size = batch_size
-        checkpoint = checkpoints / "perch_v2" / "perch_v2_no_dft.onnx"
+        checkpoint = checkpoints / CHECKPOINT_FILE
         self.metadata = {
             "model": "perch_v2",
             "bacpipe_version": version("bacpipe"),
