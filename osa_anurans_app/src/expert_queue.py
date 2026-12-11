@@ -17,6 +17,23 @@ SPECIES_LIST = Path(__file__).resolve().parents[2] / "specieslist.csv"
 EXPERT_DATABASE = "expert-decisions.sqlite"
 
 
+def _has_expert_annotations(connection: sqlite3.Connection) -> bool:
+    return connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'expert_annotations'"
+    ).fetchone() is not None
+
+
+def reviewed_windows(artifacts: Path) -> set[str]:
+    database = artifacts / EXPERT_DATABASE
+    if not database.is_file():
+        return set()
+    with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as connection:
+        if not _has_expert_annotations(connection):
+            return set()
+        rows = connection.execute("SELECT DISTINCT window_id FROM expert_annotations")
+        return {window for (window,) in rows}
+
+
 def _displayed_species() -> list[str]:
     with SPECIES_LIST.open(encoding="utf-8-sig", newline="") as handle:
         return sorted(
@@ -90,9 +107,7 @@ class ExpertQueue:
             return {}
         name = name.casefold()
         with closing(sqlite3.connect(self.decisions)) as connection:
-            if not connection.execute(
-                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'expert_annotations'"
-            ).fetchone():
+            if not _has_expert_annotations(connection):
                 return {}
             answers = {}
             for expert, window, species, response in connection.execute(

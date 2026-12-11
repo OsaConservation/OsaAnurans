@@ -87,6 +87,8 @@ Choose **Browse annotations** in the opening menu, or run:
    and grey (unsure). Previously present species start green. Confirm those prefilled
    answers explicitly to save them as part of your review.
 
+New reports skip clips with any saved expert answer, including **Unsure**. The
+generator checks the local expert database and the selected run's snapshot.
 The queue uses the newest completed suggestion report. Use **Suggestion type** to
 work through possible label issues or possible additional species. Use **Progress**
 to revisit saved suggestions. Enter the same expert name to resume the current
