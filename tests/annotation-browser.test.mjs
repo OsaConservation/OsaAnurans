@@ -22,6 +22,12 @@ test("counts annotations independently from unique clips", () => {
     assert.deepEqual(resultCounts([]), { annotations: 0, clips: 0 });
 });
 
+test("filters pooled rows by annotation provenance", () => {
+    const expert = { ...rows[0], row_id: "expert-1", provenance_title: "expert_review" };
+    assert.deepEqual(filterRows([...rows, expert], { provenance: "expert_review" }), [expert]);
+    assert.deepEqual(filterRows([...rows, expert], { provenance: "standard_annotation" }), rows);
+});
+
 test("sorts newest first, retains duplicates, puts unavailable dates last", () => {
     assert.deepEqual(sortRows(rows).map((row) => row.row_id), ["2", "1", "3"]);
     const duplicate = { ...rows[0], row_id: "4" };

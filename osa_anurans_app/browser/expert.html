@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Expert annotation queue · Osa Anurans</title>
+  <link rel="stylesheet" href="/browser.css">
+  <link rel="stylesheet" href="/expert/queue.css">
+  <script type="module" src="/expert/queue.mjs"></script>
+</head>
+<body>
+  <header>
+    <nav aria-label="Local annotation tools"><a href="/">Browse annotations</a></nav>
+    <h1>Expert annotation queue</h1>
+    <form id="expert-name-form">
+      <label>Expert Name <input id="expert-name" maxlength="128" required autocomplete="name"></label>
+      <button type="submit">Start review</button>
+    </form>
+    <p id="queue-status" role="status">Enter your name to start reviewing.</p>
+  </header>
+  <main>
+    <section id="queue-controls" class="filters expert-filters" aria-label="Filter suggestions" hidden>
+      <label><span id="suggestion-species-label">Species</span>
+        <select id="suggestion-species" aria-labelledby="suggestion-species-label">
+          <option value="">All species</option>
+        </select>
+      </label>
+      <label>Suggestion type
+        <select id="kind">
+          <option value="">All suggestions</option>
+          <option value="check_label">Possible label issues</option>
+          <option value="check_unassessed">Possible additional species</option>
+        </select>
+      </label>
+      <label>Progress
+        <select id="progress">
+          <option value="pending">Pending</option>
+          <option value="all">All, including decided</option>
+        </select>
+      </label>
+    </section>
+    <p id="save-status" role="status"></p>
+    <p id="empty" hidden></p>
+    <div id="clip-workspace" class="workspace" hidden>
+      <section class="clip-panel" aria-labelledby="clip-title">
+        <div class="expert-clip-heading">
+          <h2 id="clip-title" tabindex="-1">Clip</h2>
+          <span id="clip-reviewed" class="expert-status reviewed" hidden>Reviewed</span>
+        </div>
+        <p id="window-id" class="muted"></p>
+        <audio id="clip-audio" controls preload="metadata" hidden></audio>
+        <p id="media-status" role="status"></p>
+        <div id="spectrogram"></div>
+      </section>
+      <section class="results" aria-labelledby="suggestions-title">
+        <div class="results-heading"><h2 id="suggestions-title">Species to check</h2></div>
+        <p id="present-species" class="expert-present"></p>
+        <div id="suggestions"></div>
+        <details id="additional-species" class="expert-additional">
+          <summary>Add another species</summary>
+          <div id="additional-buttons" role="group" aria-label="Additional species presence"></div>
+          <button id="confirm-present" type="button" hidden>Confirm prefilled presences</button>
+        </details>
+        <div class="expert-save"><button id="save-review" type="button" disabled>Save review</button></div>
+        <nav class="pagination" aria-label="Expert clips">
+          <button id="previous" type="button">Previous clip</button>
+          <span id="clip-position" aria-live="polite"></span>
+          <button id="next" type="button">Next clip</button>
+        </nav>
+      </section>
+    </div>
+    <section id="clip-overview" class="results expert-overview" aria-labelledby="overview-title" hidden>
+      <div class="results-heading"><h2 id="overview-title">All clips</h2></div>
+      <div class="table-scroll expert-table-scroll" role="region" aria-labelledby="overview-title" tabindex="0">
+        <table>
+          <thead><tr><th scope="col">Clip ID</th><th scope="col">Status</th></tr></thead>
+          <tbody id="clip-overview-rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

@@ -5,6 +5,7 @@ Pass --actual to also inspect the configured local snapshot without changing it.
 """
 
 import argparse
+import csv
 import hashlib
 import json
 from pathlib import Path
@@ -23,7 +24,8 @@ sys.path.insert(0, str(ROOT))
 from osa_anurans_app.src.annotations import aggregate_votes, save_snapshot
 from osa_anurans_app.src.catalog import Catalog
 from osa_anurans_app.src.config import AppConfig, default_config, load_config
-from osa_anurans_app.src.records import RecordingRecord, WindowRecord
+from osa_anurans_app.src.expert_queue import ExpertQueue
+from osa_anurans_app.src.records import LabelCounts, RecordingRecord, WindowRecord
 
 
 def fixture_config(directory):
@@ -67,6 +69,23 @@ def fixture_config(directory):
     return config
 
 
+def write_expert_report(config):
+    report = config.artifacts / "expert-suggestions" / "20261126T120000Z-0123abcd"
+    report.mkdir(parents=True)
+    snapshot = save_snapshot(
+        config.artifacts / "expert-fixture-snapshot",
+        [LabelCounts("clip-a", "AGACAL", present=1)],
+        "expert-fixture",
+    )
+    (report / "summary.json").write_text(json.dumps({"snapshot": str(snapshot)}))
+    with (report / "suggestions.csv").open("w", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["window_id", "species_id", "kind", "saved_label", "presence_score"])
+        writer.writerow(["clip-a", "FROG-A", "check_label", "absent", "0.9"])
+        writer.writerow(["clip-a", "DENEBR", "check_unassessed", "unknown", "0.8"])
+        writer.writerow(["clip-b", "FROG-A", "check_unassessed", "unknown", "0.7"])
+
+
 def fingerprint(config):
     paths = [config.artifacts / "catalog.sqlite", config.artifacts / "latest.json"]
     latest = config.artifacts / "latest.json"
@@ -84,12 +103,13 @@ def main():
     (ROOT / ".tmp").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="annotation-browser-", dir=ROOT / ".tmp") as name:
         config = fixture_config(Path(name))
+        write_expert_report(config)
         # The server import is delayed so fixture helpers stay usable independently.
         from osa_anurans_app.src.annotation_browser_server import make_server
         from osa_anurans_app.src.annotation_browser import load_browser_data
 
         before = fingerprint(config)
-        server = make_server(load_browser_data(config), port=0)
+        server = make_server(load_browser_data(config), port=0, expert=ExpertQueue(config.artifacts))
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
@@ -97,6 +117,8 @@ def main():
                 browser = playwright.chromium.launch(channel="msedge", headless=True)
                 try:
                     exercise(browser, server)
+                    exercise_expert(browser, server)
+                    exercise_merged_annotations(browser, config, make_server, load_browser_data)
                     if args.actual:
                         actual_smoke(browser, make_server)
                 finally:
@@ -107,6 +129,7 @@ def main():
             thread.join(timeout=5)
         assert fingerprint(config) == before, "Browsing changed annotation/catalog data"
     print("PASS: isolated annotation browser playback, filters, pagination, spectrograms; no cloud writes")
+    print("PASS: expert decisions, shared clip playback, filters, and reload persistence")
 
 
 def local_page(browser, server):
@@ -213,13 +236,159 @@ def exercise(browser, server):
         page.close()
 
 
+def exercise_expert(browser, server):
+    page, errors, external = local_page(browser, server)
+    try:
+        page.get_by_role("link", name="Expert annotation queue").click()
+        expect(page.get_by_role("heading", name="Expert annotation queue")).to_be_visible()
+        decision_url = f"http://127.0.0.1:{server.server_port}/api/expert/decision"
+        assert page.request.post(decision_url, data={}, headers={"Origin": "http://other.test"}).status == 403
+        assert page.request.post(decision_url, data={}).status == 400
+        expect(page.locator("#clip-workspace")).to_be_hidden()
+        expect(page.locator("#clip-overview")).to_be_hidden()
+        page.get_by_label("Expert Name").fill("Alex")
+        page.get_by_role("button", name="Start review").click()
+        expect(page.locator("#window-id")).to_have_text("clip-a")
+        overview = page.locator("#clip-overview-rows")
+        expect(overview.locator("tr")).to_have_count(2)
+        expect(overview.locator("tr").first.locator("td").last).to_have_text("Pending")
+        expect(page.locator("#clip-reviewed")).to_be_hidden()
+        expect(page.locator("#present-species")).to_contain_text("AGACAL")
+        expect(page.locator(".expert-suggestion")).to_have_count(2)
+        species = page.get_by_role("combobox", name="Species", exact=True)
+        species.select_option("FROG-A")
+        expect(page.locator(".expert-suggestion")).to_have_count(1)
+        expect(page.get_by_text("Possible incorrect absence", exact=False)).to_be_visible()
+        page.get_by_text("Add another species", exact=True).click()
+        hidden_suggestion = page.locator('#additional-buttons button[value="DENEBR"]')
+        expect(hidden_suggestion).to_be_visible()
+        page.get_by_role("button", name="Next clip").click()
+        expect(page.locator("#window-id")).to_have_text("clip-b")
+        expect(page.locator(".expert-suggestion p")).to_contain_text("Possible additional species")
+        species.select_option("DENEBR")
+        expect(page.locator("#window-id")).to_have_text("clip-a")
+        expect(page.locator(".expert-suggestion h3")).to_have_text("DENEBR")
+        expect(hidden_suggestion).to_have_count(0)
+        page.locator("#kind").select_option("check_label")
+        expect(page.locator("#empty")).to_be_visible()
+        overview.get_by_role("button", name="clip-a").click()
+        expect(species).to_have_value("")
+        expect(page.locator(".expert-suggestion")).to_have_count(2)
+        page.locator("#progress").select_option("pending")
+        expect(page.get_by_text("Possible incorrect absence", exact=False)).to_be_visible()
+        expect(page.locator("#spectrogram img")).to_be_visible(timeout=30000)
+        audio = page.locator("#clip-audio")
+        page.wait_for_function("document.querySelector('#clip-audio').readyState >= 2")
+        audio.evaluate("node => node.currentTime = 2")
+        expect(page.locator("#additional-buttons")).to_be_hidden()
+        page.get_by_text("Add another species", exact=True).click()
+        buttons = page.locator("#additional-buttons")
+        prior = buttons.locator('button[value="AGACAL"]')
+        extra = buttons.locator('button[value="AGASPU"]')
+        expect(buttons.get_by_role("button")).to_have_count(11)
+        expect(buttons.get_by_role("button", name="AGAANN", exact=True)).to_have_count(0)
+        expect(buttons.get_by_role("button", name="FROG-A", exact=True)).to_have_count(0)
+        expect(prior).to_have_attribute("aria-label", "AGACAL: previously present")
+        expect(prior).to_have_attribute("data-response", "present")
+        expect(page.get_by_role("button", name="Save review")).to_be_disabled()
+        expect(extra).to_have_attribute("data-response", "")
+        extra.click()
+        expect(extra).to_have_attribute("data-response", "present")
+        extra.click()
+        expect(extra).to_have_attribute("data-response", "absent")
+        extra.click()
+        expect(extra).to_have_attribute("data-response", "unsure")
+        expect(extra).to_contain_text("Unsure")
+        expect(page.locator("#queue-status")).to_contain_text("0 of 3")
+        expect(page.locator("#window-id")).to_have_text("clip-a")
+        page.get_by_role("group", name="Decision for FROG-A").get_by_role(
+            "button", name="Present", exact=True
+        ).click()
+        page.get_by_role("button", name="Save review").click()
+        expect(page.locator("#save-status")).to_have_text("Saved 2 expert answers.")
+        expect(page.locator("#clip-reviewed")).to_have_text("Reviewed")
+        expect(page.locator("#clip-reviewed")).to_be_visible()
+        expect(overview.locator("tr").first.locator("td").last).to_have_text("Reviewed")
+        expect(page.locator("#queue-status")).to_contain_text("1 of 3")
+        expect(page.locator("#window-id")).to_have_text("clip-a")
+        assert audio.evaluate("node => node.currentTime") >= 1.9
+        page.get_by_role("group", name="Decision for DENEBR").get_by_role(
+            "button", name="Unsure", exact=True
+        ).click()
+        page.get_by_role("button", name="Save review").click()
+        expect(page.locator("#window-id")).to_have_text("clip-b")
+        expect(page.locator("#clip-reviewed")).to_be_hidden()
+        expect(overview.locator("tr").last.locator("td").last).to_have_text("Pending")
+        page.locator("#kind").select_option("check_label")
+        expect(page.locator("#empty")).to_be_visible()
+        page.reload()
+        expect(page.locator("#clip-workspace")).to_be_hidden()
+        page.get_by_label("Expert Name").fill("alex")
+        page.get_by_role("button", name="Start review").click()
+        expect(page.locator("#queue-status")).to_contain_text("2 of 3")
+        expect(overview.locator("tr").first.locator("td").last).to_have_text("Reviewed")
+        expect(page.locator("#window-id")).to_have_text("clip-b")
+        overview.locator("tr").first.locator("td").last.click()
+        expect(page.locator("#window-id")).to_have_text("clip-a")
+        expect(page.locator("#clip-reviewed")).to_be_visible()
+        expect(page.locator("#clip-title")).to_be_focused()
+        expect(page.locator("#progress")).to_have_value("all")
+        expect(overview.get_by_role("button", name="clip-a")).to_have_attribute("aria-current", "true")
+        overview.get_by_role("button", name="clip-b").press("Enter")
+        expect(page.locator("#window-id")).to_have_text("clip-b")
+        expect(page.locator("#clip-reviewed")).to_be_hidden()
+        overview.get_by_role("button", name="clip-a").click()
+        page.get_by_text("Add another species", exact=True).click()
+        expect(extra).to_have_attribute("data-response", "unsure")
+        page.reload()
+        page.get_by_label("Expert Name").fill("Blair")
+        page.get_by_role("button", name="Start review").click()
+        expect(page.locator("#queue-status")).to_contain_text("0 of 3")
+        page.get_by_text("Add another species", exact=True).click()
+        page.get_by_role("button", name="Confirm prefilled presences").click()
+        page.get_by_role("button", name="Save review").click()
+        expect(page.locator("#save-status")).to_have_text("Saved 1 expert answer.")
+        page.get_by_role("link", name="Browse annotations").click()
+        expect(page.locator("#result-count")).to_have_text("54 annotations \u00b7 3 clips")
+        assert not errors, errors
+        assert not external, external
+    finally:
+        page.close()
+
+
+def exercise_merged_annotations(browser, config, make_server, load_browser_data):
+    from osa_anurans_app.src.pipeline import merge_annotations_local
+
+    snapshot = merge_annotations_local(config)
+    with make_server(load_browser_data(config, snapshot)) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            page, errors, external = local_page(browser, server)
+            try:
+                expect(page.locator("#result-count")).to_contain_text("58 annotations")
+                provenance = page.get_by_label("Provenance")
+                provenance.select_option("expert_review")
+                expect(page.locator("#result-count")).to_contain_text("4 annotations")
+                provenance.select_option("standard_annotation")
+                expect(page.locator("#result-count")).to_contain_text("54 annotations")
+                assert not errors, errors
+                assert not external, external
+            finally:
+                page.close()
+        finally:
+            server.shutdown()
+            thread.join(timeout=5)
+    print("PASS: merged snapshot and provenance filters")
+
+
 def actual_smoke(browser, make_server):
     from osa_anurans_app.src.annotation_browser import load_browser_data
 
     config = load_config(default_config())
     before = fingerprint(config)
     data = load_browser_data(config)
-    server = make_server(data, port=0)
+    server = make_server(data, port=0, expert=ExpertQueue(config.artifacts))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -235,6 +404,13 @@ def actual_smoke(browser, make_server):
             page.locator("#clip-audio").evaluate("node => node.play()")
             page.wait_for_function("document.querySelector('#clip-audio').currentTime > 0.05")
             page.screenshot(path=str(ROOT / ".tmp/annotation-browser/actual-local-snapshot.png"), full_page=True)
+            page.get_by_role("link", name="Expert annotation queue").click()
+            expect(page.get_by_role("heading", name="Expert annotation queue")).to_be_visible()
+            page.get_by_label("Expert Name").fill("Smoke test")
+            page.get_by_role("button", name="Start review").click()
+            expect(page.locator("#queue-status")).not_to_have_text("Loading suggestions…")
+            if ExpertQueue(config.artifacts).payload()["clips"]:
+                expect(page.locator(".expert-suggestion").first).to_be_visible()
             assert not errors, errors
             assert not external, external
             print(f"PASS: actual local snapshot {data.payload['snapshot']['path']}: {expected} rows; sampled real audio and spectrogram")

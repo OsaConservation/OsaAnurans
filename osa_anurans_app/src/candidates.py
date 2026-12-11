@@ -5,16 +5,18 @@ import logging
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from heapq import heappush, heapreplace
 from pathlib import Path
 from uuid import UUID, uuid5
 
+import numpy as np
+
+from .candidate_geometry import score_geometry
 from .files import write_json
 from .model.dataloader import EmbeddingStore
 from .model.model import ProbeArtifact
 from .records import EmbeddingRow, LabelCounts
 from .scoring import score_candidate, similarity_fraction
-from .similarity import rank_similar_windows
+from .similarity import cosine_block, rank_similar_windows
 
 logger = logging.getLogger(__name__)
 CANDIDATE_NAMESPACE = UUID("dc93d2af-d257-536a-90b8-30fbf6cbe1dd")
@@ -53,50 +55,96 @@ def _positive_seeds(rows, labels):
 
 
 @dataclass(frozen=True)
-class _UncertaintyMatch:
-    """Reverse heap ordering so the worst retained score/ID is at the root."""
+class SpeciesPools:
+    """Eligible candidates and neighbour references for one target species."""
 
-    window_id: str
-    score: float
-
-    def __lt__(self, other):
-        return (self.score, self.window_id) > (other.score, other.window_id)
+    candidates: list[EmbeddingRow]
+    labelled: list[EmbeddingRow]
+    unlabelled: list[EmbeddingRow]
 
 
-def _uncertainty_pools(rows, artifact, batch_size, candidate_limit, *, excluded_windows=None):
-    """Retain at most 2N scores per species, then return them best first.
+def build_species_pools(
+    rows: list[EmbeddingRow], resolved: set[str], reference_windows: set[str]
+) -> SpeciesPools:
+    """Partition rows outside the holdout using the target species' effective labels.
 
-    - Extra entries allow overlap with up to N similarity selections.
-    - Still score every window; discard worse entries immediately.
-    - Filter excluded pairs before retaining scores, so they cannot crowd out fresh windows.
+    Resolved references can supply labelled context. Reference windows cannot
+    enter the candidate pool or the unlabelled pool for this species.
     """
-    pools = defaultdict(list)
-    if artifact is None or not rows:
-        return pools
-    heaps = defaultdict(list)
-    excluded_windows = excluded_windows or {}
-    capacity = 2 * candidate_limit
-    for window_id, species, score in iter_uncertainty_scores(rows, artifact, batch_size):
-        if window_id in excluded_windows.get(species, ()):
+    candidates = []
+    labelled = []
+    unlabelled = []
+    for row in rows:
+        window_id = row.window_id
+        is_labelled = window_id in resolved
+        if is_labelled:
+            labelled.append(row)
+        if window_id in reference_windows:
             continue
-        match = _UncertaintyMatch(window_id, score)
-        heap = heaps[species]
-        if len(heap) < capacity:
-            heappush(heap, match)
-        elif heap[0] < match:
-            heapreplace(heap, match)
-    for species, heap in heaps.items():
-        pools[species] = sorted(
-            [(match.window_id, match.score) for match in heap], key=lambda item: (item[1], item[0])
+        candidates.append(row)
+        if not is_labelled:
+            unlabelled.append(row)
+    return SpeciesPools(candidates, labelled, unlabelled)
+
+
+def _rank_composite(scores, probabilities, vectors, row_index, initial, limit):
+    """Select greedily using the nearest labelled or already-selected window."""
+    if limit <= 0:
+        return [], {}
+    initial = set(initial)
+    eligible = {window: detail for window, detail in scores if window not in initial}
+    windows = sorted(eligible)
+    if not windows:
+        return [], {}
+    indices = [row_index[window] for window in windows]
+    candidate_vectors = vectors[indices]
+    entropy = np.array([score_candidate(probabilities[window]) for window in windows])
+    density = np.array([eligible[window]["density"] for window in windows])
+    fixed = 0.5 * entropy + 0.3 * density
+    diversity = np.array(
+        [
+            eligible[window]["diversity"]
+            if eligible[window]["nearest_labelled_window_id"] is not None
+            else np.inf
+            for window in windows
+        ]
+    )
+    for window in sorted(initial):
+        distances = (
+            1 - cosine_block(candidate_vectors, vectors[row_index[window]][None, :])[:, 0]
+        ) / 2
+        np.minimum(diversity, distances, out=diversity)
+
+    ranked = []
+    details = {}
+    for _ in range(min(limit, len(windows))):
+        effective = np.where(np.isfinite(diversity), diversity, 0.5)
+        composite = fixed + 0.2 * effective
+        index = int(composite.argmax())
+        window = windows[index]
+        score = float(composite[index])
+        ranked.append((window, score))
+        details[window] = dict(
+            eligible[window],
+            presence_score=probabilities[window],
+            entropy=float(entropy[index]),
+            labelled_diversity=eligible[window]["diversity"],
+            diversity=float(effective[index]),
+            composite_score=score,
         )
-    return pools
+        fixed[index] = -np.inf
+        distances = (
+            1 - cosine_block(candidate_vectors, candidate_vectors[index : index + 1])[:, 0]
+        ) / 2
+        np.minimum(diversity, distances, out=diversity)
+    return ranked, details
 
 
 def _report_candidate_counts(summary: dict) -> None:
     """Show selected counts once, after the candidate files have been saved."""
     print(flush=True)
     logger.info("Candidate summary")
-    logger.info("%-10s %12s %12s", "Species", "Similarity", "Uncertainty")
+    logger.info("%-10s %12s %12s", "Species", "Similarity", "Composite")
     for species, counts in summary.items():
         logger.info(
             "%-10s %12d %12d",
@@ -158,13 +206,23 @@ def write_candidates(
     reference_windows = defaultdict(set)
     for window_id, species in reference_seed_pairs:
         reference_windows[species].add(window_id)
-    uncertain = _uncertainty_pools(
-        eligible,
-        artifact,
-        batch_size,
-        candidates_per_species,
-        excluded_windows=reference_windows,
+    model_species = set(artifact.species_ids) & seeds.keys() if artifact is not None else set()
+    pools_by_species = {
+        species: build_species_pools(eligible, resolved[species], reference_windows[species])
+        for species in sorted(model_species)
+    }
+    valid_rows, geometry = (
+        score_geometry(eligible, pools_by_species, seeds, batch_size)
+        if (pools_by_species)
+        else ([], {})
     )
+    window_ids = [row.window_id for row in valid_rows]
+    row_index = {window: index for index, window in enumerate(window_ids)}
+    probabilities = defaultdict(dict)
+    if valid_rows:
+        for window, species, probability in _iter_probabilities(valid_rows, artifact, batch_size):
+            if species in model_species:
+                probabilities[species][window] = probability
     timestamp = datetime.now(UTC).isoformat()
     run_id = run_id or (artifact.run_id if artifact is not None else path.parent.name)
     candidates, diagnostics, summary = [], [], {}
@@ -173,15 +231,31 @@ def write_candidates(
         recording_count = len({row.recording_id for row in positive_rows})
         fraction = (
             similarity_fraction(recording_count, similarity_balance)
-            if artifact is not None and species in artifact.species_ids
+            if species in model_species
             else 1.0
         )
-        # References still supply seeds, but never become review candidates for that species.
-        excluded = resolved[species] | reference_windows[species]
-        similarity_rows = [row for row in eligible if row.window_id not in excluded]
-        similar = rank_similar_windows(similarity_rows, positive_rows, batch_size)
-        selected = select_pools(similar, uncertain[species], candidates_per_species, fraction)
+        pools = pools_by_species.get(species)
+        if pools is None:
+            pools = build_species_pools(eligible, resolved[species], reference_windows[species])
+        similar, composite, details = [], [], {}
+        if scores := geometry.get(species):
+            similar = scores.similarity_matches(window_ids)
+            initial = [window for window, _ in similar[: round(candidates_per_species * fraction)]]
+            composite, details = _rank_composite(
+                scores.candidate_scores(window_ids),
+                probabilities[species],
+                scores.vectors,
+                row_index,
+                initial,
+                candidates_per_species - len(initial),
+            )
+        elif species not in model_species:
+            similar = rank_similar_windows(pools.unlabelled, positive_rows, batch_size)
+        selected = select_pools(similar, composite, candidates_per_species, fraction)
         summary[species] = dict(
+            eligible_windows=len(pools.candidates),
+            labelled_windows=len(pools.labelled),
+            unlabelled_windows=len(pools.unlabelled),
             positive_windows=len(positive_rows),
             positive_recordings=recording_count,
             similarity_fraction=fraction,
@@ -200,7 +274,9 @@ def write_candidates(
                 selection_method=method,
             )
             candidates.append(candidate)
-            diagnostics.append(dict(**candidate, **{method: value}))
+            breakdown = details[window] if method == "uncertainty" else {}
+            raw_score = breakdown["entropy"] if breakdown else value
+            diagnostics.append(dict(candidate, **{method: raw_score}, **breakdown))
     temporary = path.with_suffix(".tmp")
     with temporary.open("w", encoding="utf-8") as handle:
         for candidate in candidates:
@@ -214,7 +290,12 @@ def write_candidates(
 
 
 def iter_uncertainty_scores(rows, artifact, batch_size=256):
-    """Yield lightweight scores; create candidate IDs only after final selection."""
+    """Yield entropy-only scores for comparison with composite ranking."""
+    for window, species, probability in _iter_probabilities(rows, artifact, batch_size):
+        yield window, species, score_candidate(probability)
+
+
+def _iter_probabilities(rows, artifact, batch_size):
     if batch_size < 1:
         raise ValueError("Candidate batch size must be positive")
     if not rows:
@@ -230,4 +311,4 @@ def iter_uncertainty_scores(rows, artifact, batch_size=256):
         probabilities = artifact.predict_probabilities(store.read_batch(batch))
         for row, values in zip(batch, probabilities, strict=True):
             for species, probability in zip(artifact.species_ids, values, strict=True):
-                yield row.window_id, species, score_candidate(probability)
+                yield row.window_id, species, float(probability)

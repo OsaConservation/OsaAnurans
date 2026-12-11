@@ -138,6 +138,7 @@ def load_browser_data(config: AppConfig, snapshot: Path | None = None) -> Browse
             "response": answer["response"],
             "annotator_name": _optional_text(answer.get("annotator_name")),
             "annotator_id": _optional_text(answer.get("annotator_id")),
+            "provenance_title": _optional_text(answer.get("provenance_title")),
             "created_at": _optional_text(answer.get("created_at")),
             "recording_id": context.get("recording_id"),
             "recording_filename": names.get(context.get("recording_id")),

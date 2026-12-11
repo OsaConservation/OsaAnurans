@@ -467,34 +467,33 @@ def import_local(
     return snapshot
 
 
-def _bacpipe_annotation_rows(labels, windows, recordings, audio_roots):
-    """Locate positive consensus labels in the original source recordings."""
-    filenames = {}
-    for recording in recordings:
-        for root in audio_roots:
-            if recording.path.is_relative_to(root):
-                filenames[recording.recording_id] = recording.path.relative_to(root).as_posix()
-                break
+def _bacpipe_annotation_rows(answers, windows, recordings):
+    """Locate each present vote in its original recording."""
+    paths = {recording.recording_id: recording.path for recording in recordings}
 
     rows = []
     missing = 0
-    for label in labels:
-        if label.response != "present":
+    for answer in answers:
+        if answer["response"] != "present":
             continue
-        window = windows.get(label.window_id)
-        if window is None or window.recording_id not in filenames:
+        window = windows.get(answer["window_id"])
+        path = paths.get(window.recording_id) if window is not None else None
+        if path is None or not path.parent.name:
             missing += 1
             continue
+        site = path.parent.name
+        if site.casefold() == "input":
+            continue
         rows.append({
-            "audiofilename": filenames[window.recording_id],
+            "audiofilename": f"{site}/{path.name}",
             "start": window.start_seconds,
             "end": window.end_seconds,
-            "label:species": label.species_id,
+            "label:species": answer["query_species_id"],
         })
     if missing:
         logger.warning(
-            "Omitted %d positive window/species pairs from annotations.csv because no "
-            "source path was found under the configured audio roots",
+            "Omitted %d present votes from annotations.csv because no "
+            "site and recording filename could be resolved",
             missing,
         )
     return rows
@@ -539,7 +538,7 @@ def refresh_annotations(config: AppConfig, bq) -> Path:
             raw_answers=answers,
             windows=windows.values(),
             annotation_rows=_bacpipe_annotation_rows(
-                labels, windows, catalog.recordings(), config.audio_roots
+                answers, windows, catalog.recordings()
             ),
         )
         write_json(
@@ -558,8 +557,26 @@ def refresh_annotations(config: AppConfig, bq) -> Path:
     return snapshot
 
 
-def _local_model_inputs(config, snapshot=None, config_id=None):
+def merge_annotations_local(config: AppConfig, *, snapshot: Path | None = None) -> Path:
+    """Export the current standard snapshot and expert votes for local browsing or reuse."""
+    from .annotation_merge import merge_annotation_snapshot
+
+    if snapshot is None:
+        latest_path = config.artifacts / "latest.json"
+        latest = json.loads(latest_path.read_text(encoding="utf-8")) if latest_path.is_file() else {}
+        if not latest.get("snapshot"):
+            raise ValueError("No saved annotation snapshot. Run refresh or specify --snapshot.")
+        snapshot = Path(latest["snapshot"])
+    return merge_annotation_snapshot(
+        snapshot, config.artifacts, config.artifacts / "merged-annotations" / new_run_id(),
+        force=True,
+    )
+
+
+def _local_model_inputs(config, snapshot=None, config_id=None, *, read_only=False):
     """Resolve saved labels and embeddings without reading original recordings."""
+    from .annotation_merge import merge_annotation_snapshot
+
     latest_path = config.artifacts / "latest.json"
     latest = json.loads(latest_path.read_text(encoding="utf-8")) if latest_path.exists() else {}
     snapshot = snapshot or (Path(latest["snapshot"]) if latest.get("snapshot") else None)
@@ -569,11 +586,29 @@ def _local_model_inputs(config, snapshot=None, config_id=None):
             "Import audio and refresh labels from BigQuery first, "
             "or specify --snapshot and --embedding-config"
         )
-    with Catalog(config.artifacts / "catalog.sqlite") as catalog:
+    catalog_path = config.artifacts / "catalog.sqlite"
+    if read_only and not catalog_path.is_file():
+        raise FileNotFoundError(f"Local embedding catalog not found: {catalog_path}")
+    with Catalog(catalog_path, read_only=read_only) as catalog:
         rows = catalog.embedding_rows(config_id)
 
+    snapshot = merge_annotation_snapshot(
+        snapshot, config.artifacts, config.artifacts / "merged-annotations" / new_run_id()
+    )
     labels = load_snapshot(snapshot)
     return rows, labels, snapshot, config_id
+
+
+def load_multilabel_local(
+    config: AppConfig, *, snapshot: Path | None = None, config_id: str | None = None
+):
+    """Load sparse multilabel targets from an existing snapshot and catalog."""
+    from .model.multilabel import build_multilabel_dataset
+
+    rows, labels, snapshot, config_id = _local_model_inputs(
+        config, snapshot, config_id, read_only=True
+    )
+    return build_multilabel_dataset(rows, labels, config_id=config_id, snapshot=snapshot)
 
 
 def _training_split(rows, labels, config):
@@ -589,26 +624,34 @@ def _training_split(rows, labels, config):
 
 
 def train_local(
-    config: AppConfig, *, snapshot: Path | None = None, config_id: str | None = None
+    config: AppConfig,
+    *,
+    snapshot: Path | None = None,
+    config_id: str | None = None,
+    single_label: bool = False,
 ) -> Path:
-    """Save a classifier and train/test results; never generate or upload candidates.
-
-    - Reuse local embeddings and keep recordings on one side of the split.
-    - With fewer than two classes, save a similarity-only context instead of a model.
-    - Select a successfully completed classifier as the default for later generation.
-    """
-    from .model.train import train_classifier
-
-    rows, labels, snapshot, config_id = _local_model_inputs(config, snapshot, config_id)
-    dataset, split = _training_split(rows, labels, config)
+    """Train on saved embeddings and register the completed classifier locally."""
     run_dir = config.artifacts / "runs" / new_run_id()
-    held_out = {dataset.rows[index].recording_id for index in split.test}
-    trained = len({dataset.labels[index] for index in split.train}) >= 2
-    if trained:
-        train_classifier(dataset, run_dir, config, split=split)
+    if single_label:
+        from .model.train import train_classifier
+
+        rows, labels, snapshot, config_id = _local_model_inputs(config, snapshot, config_id)
+        dataset, split = _training_split(rows, labels, config)
+        held_out = {dataset.rows[index].recording_id for index in split.test}
+        trained = len({dataset.labels[index] for index in split.train}) >= 2
+        if trained:
+            train_classifier(dataset, run_dir, config, split=split)
     else:
+        from .model.multilabel_train import train_multilabel_classifier
+
+        multilabel_dataset = load_multilabel_local(config, snapshot=snapshot, config_id=config_id)
+        snapshot, config_id = multilabel_dataset.snapshot, multilabel_dataset.config_id
+        held_out = train_multilabel_classifier(multilabel_dataset, run_dir, config)
+        trained = held_out is not None
+
+    if not trained:
         logger.warning(
-            "Not enough classes to train a classifier; similarity-only generation is available"
+            "No classifier trained with the available labels; similarity-only generation is available"
         )
         run_dir.mkdir(parents=True)
         write_json(run_dir / "config.json", {"mode": "similarity_only", "config_id": config_id})
@@ -617,7 +660,7 @@ def train_local(
         {
             "snapshot": str(snapshot.resolve()),
             "config_id": config_id,
-            "held_out_recordings": sorted(held_out),
+            "held_out_recordings": sorted(held_out or ()),
         },
     )
     if trained:

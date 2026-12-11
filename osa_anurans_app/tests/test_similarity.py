@@ -5,18 +5,63 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from osa_anurans_app.src.candidates import select_pools, write_candidates
+from osa_anurans_app.src.candidate_geometry import score_geometry
+from osa_anurans_app.src.candidates import build_species_pools, select_pools, write_candidates
 from osa_anurans_app.src.cloud.bigquery import validate_candidates
 from osa_anurans_app.src.config import AppConfig, validate_config
 from osa_anurans_app.src.records import EmbeddingRow, LabelCounts
 from osa_anurans_app.src.scoring import similarity_fraction
-from osa_anurans_app.src.similarity import rank_similar_windows
+from osa_anurans_app.src.similarity import (
+    density_percentiles,
+    mean_neighbour_distances,
+    rank_similar_windows,
+)
 
 
 def vectors(tmp_path):
     path = tmp_path / "vectors.npy"
     np.save(path, np.array([[1, 0], [1, 1], [-1, 0], [0, 1], [0, 0]], dtype=np.float32))
     return [EmbeddingRow(f"w{i}", f"r{i}", "config", path, i) for i in range(5)]
+
+
+def test_density_uses_one_exact_neighbour_per_other_recording():
+    reference_recordings = np.array(["a", "b", "b", "c"])
+    query_recordings = np.array(["a", "c"])
+    similarities = np.array([[1, 0.8, 0.9, 0.2], [0.1, 0.3, 0.4, 1]])
+    means, counts = mean_neighbour_distances(similarities, query_recordings, reference_recordings)
+    assert means == pytest.approx([0.45, 0.75])
+    assert counts.tolist() == [2, 2]
+
+    means, counts = mean_neighbour_distances(
+        similarities[:1, :1], query_recordings[:1], reference_recordings[:1]
+    )
+    assert np.isnan(means[0])
+    assert counts.tolist() == [0]
+
+
+def test_density_percentiles_share_midpoint_ranks():
+    reference = np.array([0.1, 0.1, 0.1, 0.5, 0.9, np.nan])
+    assert density_percentiles(reference, reference) == pytest.approx(
+        [0.75, 0.75, 0.75, 0.25, 0, 0.5]
+    )
+    assert density_percentiles(np.array([0.1, 0.1]), np.array([0.1, 0.1])).tolist() == [0.5, 0.5]
+
+
+def test_geometry_uses_target_species_labels_and_keeps_references_as_context(tmp_path):
+    rows = vectors(tmp_path)
+    pools = build_species_pools(rows[:4], {"w0", "w1"}, {"w0"})
+    valid, all_scores = score_geometry(rows[:4], {"A": pools}, {"A": {"w0": rows[0]}}, 2)
+    scores = dict(all_scores["A"].candidate_scores([row.window_id for row in valid]))
+    assert set(scores) == {"w1", "w2", "w3"}
+    assert scores["w1"]["diversity"] == 0
+    assert scores["w3"]["nearest_labelled_window_id"] == "w1"
+    assert scores["w3"]["diversity"] == pytest.approx((1 - 1 / np.sqrt(2)) / 2)
+    assert scores["w3"]["neighbour_count"] == 1
+    assert scores["w1"]["neighbour_count"] == 2
+    assert all_scores["A"].similarity_matches([row.window_id for row in valid]) == [
+        ("w3", 0.0),
+        ("w2", -1.0),
+    ]
 
 
 @pytest.mark.parametrize("count,expected", [(0, 1), (5, 25 / 30), (25, 0.5), (100, 0.2)])
@@ -76,6 +121,7 @@ def test_similarity_only_cloud_schema_multi_positive_and_test_exclusion(tmp_path
         LabelCounts("w0", "A", 2),
         LabelCounts("w0", "B", 1),
         LabelCounts("w2", "HELD", 1),
+        LabelCounts("w2", "A", 0, 1),
         LabelCounts("w1", "ABSENT", 0, 1),
     ]
     path = tmp_path / "candidates.jsonl"
@@ -88,6 +134,9 @@ def test_similarity_only_cloud_schema_multi_positive_and_test_exclusion(tmp_path
     summary = json.loads((tmp_path / "candidate-selection.json").read_text())["species"]
     assert summary["A"]["positive_recordings"] == 1
     assert summary["A"]["selected_uncertainty"] == 0
+    assert summary["A"]["eligible_windows"] == 4
+    assert summary["A"]["labelled_windows"] == 1
+    assert summary["A"]["unlabelled_windows"] == 3
 
 
 def test_positive_recordings_counted_once_and_unsupported_species_uses_similarity(tmp_path):
@@ -123,7 +172,7 @@ def test_ordinary_resolved_pairs_are_excluded_only_from_similarity(tmp_path, wit
         LabelCounts("w1", "A", 0, 1),
         LabelCounts("w3", "A", 1, 1),
         LabelCounts("w2", "B", 1),
-        LabelCounts("unsure", "A", 0, 0),
+        LabelCounts("w2", "A", 0, 0),
     ]
     artifact = (
         ProbeArtifact(LinearProbe(2, 2), ("A", "B"), "config", "run") if with_classifier else None
@@ -172,3 +221,6 @@ def test_reference_pairs_stay_seeds_but_never_become_review_candidates(tmp_path,
         assert selected_a["w1"] == "uncertainty"  # Ordinary answers can be revisited.
     summary = json.loads((tmp_path / "candidate-selection.json").read_text())["species"]
     assert summary["A"]["positive_windows"] == 1
+    assert summary["A"]["eligible_windows"] == 3
+    assert summary["A"]["labelled_windows"] == 2
+    assert summary["A"]["unlabelled_windows"] == 2

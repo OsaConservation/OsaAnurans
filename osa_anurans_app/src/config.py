@@ -18,6 +18,7 @@ class AppConfig:
     - species_manifest: JSON input for labeled clips and optional species references.
     - project/dataset/bucket/prefix/location: Explicit cloud destinations.
     - device/seed/epochs/batch_size/learning_rate/test_fraction: Training settings.
+    - cv_folds: Recording-grouped folds inside the multilabel training partition.
     - candidates_per_species: Maximum saved candidates per species; default 100.
     - similarity_balance: Positive recording count giving a 50/50 candidate mix.
     - *_budget_gib: Personal reporting targets; never enforce cloud limits.
@@ -44,6 +45,7 @@ class AppConfig:
     bq_storage_budget_gib: float = 10
     gcs_storage_budget_gib: float = 10
     gcs_download_budget_gib: float | None = None
+    cv_folds: int = 5
 
     @property
     def species_manifest_path(self) -> Path:
@@ -136,6 +138,7 @@ def validate_config(config: AppConfig) -> None:
         raise ValueError("learning_rate must be finite and positive")
     if not 0 < config.test_fraction < 1:
         raise ValueError("test_fraction must be between zero and one")
+    validate_cv_folds(config.cv_folds)
     if type(config.candidates_per_species) is not int or config.candidates_per_species < 1:
         raise ValueError("candidates_per_species must be a positive integer")
     if (
@@ -144,6 +147,11 @@ def validate_config(config: AppConfig) -> None:
         or config.similarity_balance <= 0
     ):
         raise ValueError("similarity_balance must be finite and positive")
+
+
+def validate_cv_folds(folds: int) -> None:
+    if type(folds) is not int or (folds != 0 and folds < 2):
+        raise ValueError("cv_folds must be zero or an integer of at least two")
 
 
 def validate_import_sources(config: AppConfig) -> None:

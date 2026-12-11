@@ -112,6 +112,14 @@ def _configuration_metadata(config: AppConfig) -> dict:
     return metadata
 
 
+def validate_training_settings(output_dir: Path, config: AppConfig) -> None:
+    if output_dir.exists() and (not output_dir.is_dir() or any(output_dir.iterdir())):
+        raise ValueError(f"Run output must be a new or empty directory: {output_dir}")
+    valid_rate = np.isfinite(config.learning_rate) and config.learning_rate > 0
+    if config.epochs < 1 or config.batch_size < 1 or not valid_rate:
+        raise ValueError("Invalid training settings")
+
+
 def train_classifier(
     dataset: TrainingDataset,
     output_dir: Path,
@@ -136,11 +144,7 @@ def train_classifier(
     Returns:
     - ProbeArtifact with trained weights and species/configuration metadata.
     """
-    if output_dir.exists() and (not output_dir.is_dir() or any(output_dir.iterdir())):
-        raise ValueError(f"Run output must be a new or empty directory: {output_dir}")
-    valid_rate = np.isfinite(config.learning_rate) and config.learning_rate > 0
-    if config.epochs < 1 or config.batch_size < 1 or not valid_rate:
-        raise ValueError("Invalid training settings")
+    validate_training_settings(output_dir, config)
     split = (
         split
         if split is not None

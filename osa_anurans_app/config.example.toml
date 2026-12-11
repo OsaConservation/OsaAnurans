@@ -12,6 +12,7 @@ epochs = 50
 batch_size = 64
 learning_rate = 0.0005
 test_fraction = 0.2
+cv_folds = 5
 
 [candidates]
 # Keep the lowest scores per species; upload only windows in this selection.

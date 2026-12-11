@@ -1,7 +1,7 @@
 """Artifact metadata and inference around bacpipe's linear probe."""
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -9,6 +9,9 @@ import torch
 from bacpipe.embedding_evaluation.probing.train_probe import LinearProbe
 
 from ..files import write_json
+
+SINGLE_LABEL_TASK = "single_label_multiclass"
+MULTILABEL_TASK = "multilabel"
 
 
 def choose_device(requested: str) -> str:
@@ -39,6 +42,7 @@ class ProbeArtifact:
     - config_id: Embedding configuration accepted by this classifier.
     - run_id: Training run identity, also used when generating candidate IDs.
     - device: CPU/CUDA location of the model and prediction inputs.
+    - thresholds: Multilabel presence cutoffs by species, defaulting to 0.5.
     """
 
     model: LinearProbe
@@ -46,6 +50,20 @@ class ProbeArtifact:
     config_id: str
     run_id: str
     device: str = "cpu"
+    task: str = SINGLE_LABEL_TASK
+    thresholds: dict[str, float] = field(default_factory=dict)
+
+    def presence_cutoffs(self) -> np.ndarray:
+        """Return decision thresholds in species column order."""
+        return np.asarray(
+            [self.thresholds.get(species, 0.5) for species in self.species_ids], dtype=np.float32
+        )
+
+    def predict_presence(self, embeddings: np.ndarray) -> np.ndarray:
+        """Return independent binary decisions for a multilabel probe."""
+        if self.task != MULTILABEL_TASK:
+            raise ValueError("Presence decisions require a multilabel probe")
+        return self.predict_probabilities(embeddings) >= self.presence_cutoffs()
 
     @property
     def embedding_dimension(self) -> int:
@@ -75,13 +93,10 @@ class ProbeArtifact:
         return result
 
     def predict_probabilities(self, embeddings: np.ndarray) -> np.ndarray:
-        """Apply softmax to raw scores; each row sums to one across species.
-
-        Notes:
-        - Subtract the largest logit before exponentiation to avoid overflow.
-        - Outputs are competing class probabilities, not independent presences.
-        """
+        """Interpret logits according to the saved training task."""
         logits = self.predict_logits(embeddings)
+        if self.task == MULTILABEL_TASK:
+            return torch.from_numpy(logits).sigmoid().numpy()
         shifted = logits - logits.max(axis=1, keepdims=True)
         probabilities = np.exp(shifted)
         return probabilities / probabilities.sum(axis=1, keepdims=True)
@@ -107,12 +122,13 @@ def save_artifact(artifact: ProbeArtifact, directory: Path) -> None:
     write_json(
         directory / "model.json",
         {
-            "format_version": 1,
-            "task": "single_label_multiclass",
+            "format_version": 2 if artifact.task == MULTILABEL_TASK else 1,
+            "task": artifact.task,
             "embedding_config_id": artifact.config_id,
             "embedding_dimension": artifact.embedding_dimension,
             "species_ids": list(artifact.species_ids),
             "run_id": artifact.run_id,
+            **({"thresholds": artifact.thresholds} if artifact.thresholds else {}),
         },
     )
 
@@ -121,7 +137,7 @@ def load_artifact(directory: Path, device: str = "cpu") -> ProbeArtifact:
     """Rebuild a bacpipe probe from saved metadata and weights.
 
     Steps:
-    1. Check format/task and unique species order with at least two classes.
+    1. Check format, task, unique species order, and saved cutoffs.
     2. Construct the matching linear layer on the requested device.
     3. Load weights only and switch the model to evaluation mode.
 
@@ -129,11 +145,20 @@ def load_artifact(directory: Path, device: str = "cpu") -> ProbeArtifact:
     - ProbeArtifact ready to predict without retraining or reading source audio.
     """
     metadata = json.loads((directory / "model.json").read_text(encoding="utf-8"))
-    if metadata.get("format_version") != 1 or metadata.get("task") != "single_label_multiclass":
+    task = metadata.get("task")
+    format_task = (metadata.get("format_version"), task)
+    if format_task not in ((1, SINGLE_LABEL_TASK), (2, MULTILABEL_TASK)):
         raise ValueError("Unsupported probe artifact format")
     species = tuple(metadata["species_ids"])
-    if len(species) < 2 or len(set(species)) != len(species):
+    minimum_species = 1 if task == MULTILABEL_TASK else 2
+    if len(species) < minimum_species or len(set(species)) != len(species):
         raise ValueError("Invalid artifact species mapping")
+    thresholds = metadata.get("thresholds", {})
+    if not isinstance(thresholds, dict) or any(
+        key not in species or type(value) not in (int, float) or not 0 <= value <= 1
+        for key, value in thresholds.items()
+    ):
+        raise ValueError("Invalid artifact presence thresholds")
     device = choose_device(device)
     model = LinearProbe(metadata["embedding_dimension"], len(species)).to(device)
     model.load_state_dict(
@@ -141,5 +166,11 @@ def load_artifact(directory: Path, device: str = "cpu") -> ProbeArtifact:
     )
     model.eval()
     return ProbeArtifact(
-        model, species, metadata["embedding_config_id"], metadata["run_id"], device
+        model,
+        species,
+        metadata["embedding_config_id"],
+        metadata["run_id"],
+        device,
+        task,
+        thresholds,
     )

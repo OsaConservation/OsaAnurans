@@ -9,6 +9,9 @@ Flow:
 Commands:
 - import: Save window WAVs and embeddings; optional CSV for one-time seed labels.
 - train: Train a classifier and save train/test results locally.
+- multilabel-coverage: Report local multilabel recording coverage.
+- expert-suggestions: Rank expert annotation suggestions from saved CV results.
+- merge-annotations: Export standard and expert answers with effective consensus.
 - generate: Generate candidates using saved labels and an optional saved classifier.
 - both: Import audio, train, and generate candidates locally.
 - status: Show local catalog counts.
@@ -101,10 +104,19 @@ def parser() -> argparse.ArgumentParser:
     for action, help_text in (
         ("train", "Train a classifier and save train/test results"),
         ("generate", "Generate candidates using a saved classifier or similarity only"),
+        ("multilabel-coverage", "Report per-species coverage from saved labels and embeddings"),
     ):
         command = commands.add_parser(action, help=help_text)
         command.add_argument("--snapshot", type=Path)
         command.add_argument("--embedding-config")
+        if action == "train":
+            mode = command.add_mutually_exclusive_group()
+            mode.add_argument(
+                "--single-label", action="store_true", help="Use the legacy multiclass probe"
+            )
+            mode.add_argument(
+                "--cv-folds", type=int, help="Override grouped CV fold count (0 disables CV)"
+            )
         if action == "generate":
             command.add_argument(
                 "--model-directory",
@@ -112,6 +124,16 @@ def parser() -> argparse.ArgumentParser:
                 help="Saved classifier run; defaults to the latest compatible model",
             )
     commands.add_parser("status", help="Show local catalog counts")
+    merge = commands.add_parser("merge-annotations", help="Export pooled standard and expert answers")
+    merge.add_argument("--snapshot", type=Path)
+    expert = commands.add_parser(
+        "expert-suggestions", help="Rank possible label issues and unassessed species locally"
+    )
+    expert.add_argument(
+        "--model-directory", type=Path, help="Saved CV run; defaults to the latest classifier"
+    )
+    expert.add_argument("--min-presence", type=float, default=0.5)
+    expert.add_argument("--limit-per-species", type=int, default=20)
     commands.add_parser("cloud-usage", help="Show Google Cloud usage and remaining budgets")
     commands.add_parser("refresh", help="Fetch BigQuery answers and save a consensus snapshot")
     browse = commands.add_parser("browse", help="Browse saved annotations and local audio")
@@ -256,6 +278,27 @@ def execute(args, config, interactive: bool = False) -> None:
 
         display_cloud_usage(config)
         return
+    if args.action == "merge-annotations":
+        from .pipeline import merge_annotations_local
+
+        output = merge_annotations_local(config, snapshot=args.snapshot)
+        print("Merged annotation snapshot:", output)
+        print("Expert ties:", output / "expert_ties.csv")
+        return
+    if args.action == "expert-suggestions":
+        from .expert_suggestions import generate_expert_suggestions
+
+        output = generate_expert_suggestions(
+            config,
+            model_directory=args.model_directory,
+            min_presence=args.min_presence,
+            limit_per_species=args.limit_per_species,
+        )
+        summary = json.loads((output / "summary.json").read_text(encoding="utf-8"))
+        print(f"Cleanlab label issues: {summary['label_issues']}")
+        print(f"Unassessed species suggestions: {summary['unassessed_suggestions']}")
+        print("Expert suggestions saved:", output)
+        return
     if args.action == "browse":
         from .annotation_browser_server import run_browser
 
@@ -296,6 +339,46 @@ def execute(args, config, interactive: bool = False) -> None:
             print("Embedding configurations:", ", ".join(catalog.config_ids()) or "none")
             print("Pending cloud windows:", len(catalog.pending_windows()))
         return
+    if args.action == "multilabel-coverage":
+        from .model.multilabel import recording_coverage
+        from .pipeline import load_multilabel_local
+
+        dataset = load_multilabel_local(
+            config, snapshot=args.snapshot, config_id=args.embedding_config
+        )
+        print(f"Snapshot: {dataset.snapshot}")
+        print(f"Embedding configuration: {dataset.config_id}")
+        print(f"Annotated windows with embeddings: {len(dataset.rows)}/{dataset.embedding_windows}")
+        print(
+            f"Annotations without embeddings: {dataset.unmatched_windows} windows, "
+            f"{dataset.unmatched_pairs} window/species pairs"
+        )
+        print("Window counts below use only annotated windows with embeddings.")
+        heading = "{:<12} {:>12} {:>12} {:>12} {:>12} {:>12} {:>12}"
+        print(
+            heading.format(
+                "Species",
+                "Present win",
+                "Absent win",
+                "Unresolved",
+                "Unassessed",
+                "Present rec",
+                "Absent rec",
+            )
+        )
+        for item in recording_coverage(dataset):
+            print(
+                heading.format(
+                    item.species_id,
+                    item.present_windows,
+                    item.absent_windows,
+                    item.unknown_observed_windows,
+                    item.unassessed_windows,
+                    item.present_recordings,
+                    item.absent_recordings,
+                )
+            )
+        return
     # For both, import updates latest.json before training selects its inputs.
     if args.action in {"import", "both"}:
         import_local(
@@ -314,10 +397,13 @@ def execute(args, config, interactive: bool = False) -> None:
         return
     if args.action not in {"train", "both"}:
         return
+    if getattr(args, "cv_folds", None) is not None:
+        config = replace(config, cv_folds=args.cv_folds)
     directory = train_local(
         config,
         snapshot=getattr(args, "snapshot", None),
         config_id=getattr(args, "embedding_config", None),
+        single_label=getattr(args, "single_label", False),
     )
     print("Training results saved:", directory)
     if args.action == "both":

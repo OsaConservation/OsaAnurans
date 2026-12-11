@@ -1,0 +1,30 @@
+.expert-filters { grid-template-columns: repeat(3, minmax(0, 16rem)); }
+#expert-name-form { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
+#expert-name { max-width: 20rem; }
+.expert-present, .expert-save { padding: 0 18px; }
+.expert-present { margin: 0 0 12px; font-size: .86rem; }
+.expert-save { padding-top: 12px; }
+#queue-status, #save-status { color: #61716b; font-size: .9rem; }
+#window-id { overflow-wrap: anywhere; }
+.expert-clip-heading { display: flex; align-items: center; gap: 10px; }
+.expert-status { display: inline-block; border-radius: 20px; padding: 3px 9px; font-size: .75rem; font-weight: 700; background: #facc6b; color: #492a00; }
+.expert-status.reviewed { background: #206346; color: #fff; }
+.expert-overview { margin-top: 20px; }
+.expert-table-scroll { max-height: 20rem; }
+#clip-overview-rows td:first-child { overflow-wrap: anywhere; }
+#clip-overview-rows tr { cursor: pointer; }
+#clip-overview-rows tr:has([aria-current="true"]) { background: #e9f2e4; }
+.clip-overview-link { border: 0; background: transparent; padding: 0; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+.expert-suggestion { border-top: 1px solid #e8ede4; padding: 16px 18px; }
+.expert-suggestion h3 { margin: 0; }
+.expert-suggestion p { font-size: .86rem; margin: 6px 0 10px; }
+.expert-answers { display: flex; flex-wrap: wrap; gap: 8px; }
+.expert-answers [aria-pressed="true"] { background: #e1eddb; border-color: #367654; font-weight: 650; }
+.expert-additional { border-top: 1px solid #e8ede4; padding: 12px 18px; font-size: .86rem; }
+.expert-additional summary { color: #255f4d; cursor: pointer; width: fit-content; }
+#additional-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+#additional-buttons button { background: #eceeeb; color: #42504a; font-weight: 650; }
+#additional-buttons button[data-response="present"] { background: #236346; border-color: #236346; color: white; }
+#additional-buttons button[data-response="absent"] { background: #9a332c; border-color: #9a332c; color: white; }
+#confirm-present { margin-top: 10px; }
+@media (max-width: 560px) { .expert-filters { grid-template-columns: 1fr; } }
