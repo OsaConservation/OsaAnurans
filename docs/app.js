@@ -155,9 +155,11 @@ function createFrogCard(common_name, scientific_name, code, audio_files, spec_fi
     
     const carousel = document.createElement("ul")
 
-
-
-    var examples = audio_files.map((e, i) => [e, spec_files[i]])
+    var examples = []
+    if (audio_files && audio_files.length){
+        examples = audio_files.map((e, i) => [e, spec_files[i]])
+    }
+    
     examples.forEach((file) =>{
 
         let Audiopath = "docs/static/" + scientific_name + "/audio/" + file[0]
