@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 from osa_anurans_app.src.annotations import save_snapshot
 from osa_anurans_app.src.config import AppConfig
+from osa_anurans_app.src.expert_queue import ExpertQueue
 from osa_anurans_app.src.expert_suggestions import generate_expert_suggestions
 from osa_anurans_app.src.files import write_json
 from osa_anurans_app.src.records import LabelCounts
@@ -79,3 +80,33 @@ def test_expert_suggestions_reject_outer_test_recordings(cv_run):
     (run / "split.csv").write_text("recording_id,partition\nrecording-0,test\n", encoding="utf-8")
     with pytest.raises(ValueError, match="Invalid recording membership"):
         generate_expert_suggestions(config, model_directory=run)
+
+
+def test_expert_suggestions_skip_reviewed_windows_and_fill_limit(cv_run):
+    config, run = cv_run
+    first_report = generate_expert_suggestions(config, model_directory=run)
+    ExpertQueue(config.artifacts).save(
+        {
+            "report_id": first_report.name,
+            "window_id": "unassessed-high",
+            "expert_name": "Expert",
+            "submission_id": "a" * 32,
+            "answers": {"A": "unsure"},
+        }
+    )
+    snapshot = config.artifacts / "snapshot"
+    with (snapshot / "answers.jsonl").open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps({
+            "window_id": "questionable-absence",
+            "query_species_id": "B",
+            "provenance_title": "expert_review",
+            "response": "present",
+        }) + "\n")
+
+    output = generate_expert_suggestions(config, model_directory=run, limit_per_species=1)
+    with (output / "suggestions.csv").open(newline="", encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+    assert [(row["window_id"], row["kind"]) for row in rows] == [
+        ("questionable-presence", "check_label"),
+        ("unassessed-lower", "check_unassessed"),
+    ]

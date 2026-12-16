@@ -1,0 +1,2 @@
+
+.\osa_anurans_app\.venv\Scripts\python.exe -m osa_anurans_app.src.cli inference --audio-dir "c:\Users\DELL EMC\Desktop\SWIFT19_2021-05-04" --output-dir "osa_anurans_app\outputs\inference\SWIFT-unseen"

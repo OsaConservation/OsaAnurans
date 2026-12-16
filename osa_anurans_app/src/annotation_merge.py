@@ -52,13 +52,21 @@ def _expert_answers(database: Path) -> list[dict]:
         return answers
 
 
-def _standard_answers(snapshot: Path):
+def _snapshot_answers(snapshot: Path):
     path = snapshot / "answers.jsonl"
     if path.is_file():
         with path.open(encoding="utf-8") as handle:
             for line in handle:
                 if line.strip():
-                    yield {**json.loads(line), "provenance_title": STANDARD}
+                    yield json.loads(line)
+
+
+def snapshot_expert_windows(snapshot: Path) -> set[str]:
+    return {
+        row["window_id"]
+        for row in _snapshot_answers(snapshot)
+        if row.get("provenance_title") == EXPERT
+    }
 
 
 def _tie_rows(expert_labels, answers):
@@ -98,7 +106,8 @@ def merge_annotation_snapshot(
     ties = list(_tie_rows(expert_labels, experts))
 
     def answers():
-        yield from _standard_answers(snapshot)
+        for row in _snapshot_answers(snapshot):
+            yield {**row, "provenance_title": STANDARD}
         yield from experts
 
     output = output.resolve()

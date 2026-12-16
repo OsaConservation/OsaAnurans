@@ -325,5 +325,9 @@ def train_multilabel_classifier(
     _write_split(output_dir / "split.csv", species_ids, train, test)
     if cv is not None:
         cv.save(output_dir, species_ids, threshold_report)
+        cv.save_binary_predictions(
+            output_dir, species_ids, threshold_report,
+            artifacts=config.artifacts, snapshot=dataset.snapshot,
+        )
     _report_test_results(metrics["test"], len(held_out))
     return held_out

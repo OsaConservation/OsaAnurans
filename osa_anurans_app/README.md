@@ -87,6 +87,8 @@ Choose **Browse annotations** in the opening menu, or run:
    and grey (unsure). Previously present species start green. Confirm those prefilled
    answers explicitly to save them as part of your review.
 
+New reports skip clips with any saved expert answer, including **Unsure**. The
+generator checks the local expert database and the selected run's snapshot.
 The queue uses the newest completed suggestion report. Use **Suggestion type** to
 work through possible label issues or possible additional species. Use **Progress**
 to revisit saved suggestions. Enter the same expert name to resume the current
@@ -318,6 +320,7 @@ repository root.
 - `train` saves a multilabel model locally. Use `train --single-label` to fit the previous multiclass probe when working with a presence-only dataset. Generation can load models from either workflow.
 - Set `[training].cv_folds` in the config or use `train --cv-folds 3` to change the fold count. Use `0` to disable CV and use 0.5 thresholds. A five-fold run fits up to five fold probes plus the final probe.
 - CV runs save `cv_examples.csv` in matrix row order, `cv_pred_probs.npy` and `cv_targets.npy` in species column order, and `cv_summary.json` with coverage and threshold decisions. Unknown targets are `-1`, unavailable scores are NaN, and the outer test recordings are excluded from these files.
+- `cv_binary_predictions.csv` includes window and recording IDs, fold, start time in the source recording, source path, filename, and one column per species. Calls at or above the saved threshold are `1`, lower calls are `0`, and unavailable scores are blank. The export excludes windows identified as seeds in the annotation snapshot or as references in local import receipts.
 - `expert-suggestions` uses the selected CV run's original annotation snapshot. It writes a ranked `suggestions.csv` and a coverage `summary.json` under `outputs/expert-suggestions/`. Cleanlab flags resolved pairs with enough recording coverage. Unassessed suggestions come from windows with at least one resolved annotation and no vote record for the suggested species. Tied and unsure-only pairs are omitted, as are reference seed pairs.
 - Use `expert-suggestions --model-directory path/to/run` to select a saved CV run. `--min-presence` (default `0.5`) and `--limit-per-species` (default `20`) control unassessed suggestions. Cleanlab label issues are listed first. Scores are model evidence for an annotator to check.
 - `multilabel-coverage` reads the saved annotation snapshot and local embedding index.

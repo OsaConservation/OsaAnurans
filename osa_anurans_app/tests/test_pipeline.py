@@ -364,12 +364,104 @@ def test_multilabel_cv_exports_grouped_scores_and_saves_thresholds(local_config,
     assert targets[unknown].tolist() == [-1, -1, -1]
     assert np.isfinite(scores[unknown, :2]).all()
     assert np.isnan(scores[unknown, 2])
+    with (run / "cv_binary_predictions.csv").open(newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle)
+        assert reader.fieldnames == [
+            "window_id", "recording_id", "validation_fold", "start_seconds",
+            "source_path", "filename", *artifact.species_ids,
+        ]
+        binary = list(reader)
+    assert len(binary) == len(examples)
+    for row, example, probabilities in zip(binary, examples, scores, strict=True):
+        assert all(row[key] == value for key, value in example.items())
+        assert row["filename"] and float(row["start_seconds"]) >= 0
+        for species_id, probability in zip(artifact.species_ids, probabilities, strict=True):
+            expected = (
+                str(int(float(probability) >= artifact.thresholds[species_id]))
+                if np.isfinite(probability) else ""
+            )
+            assert row[species_id] == expected
     assert summary["thresholds"]["RARE"]["method"] == "insufficient_positive_or_negative_recordings"
     assert summary["thresholds"]["A"]["method"] == "oof_max_f1"
     assert artifact.thresholds["RARE"] == 0.5
     assert artifact.thresholds["A"] == summary["thresholds"]["A"]["threshold"]
     metrics = json.loads((run / "metrics.json").read_text())
     assert metrics["test"]["per_class"]["A"]["threshold"] == artifact.thresholds["A"]
+
+
+def test_inference_exports_external_audio_without_registering_it(local_config, monkeypatch):
+    from osa_anurans_app.src import inference
+    from osa_anurans_app.src.audio import identify_recording
+
+    labels = import_binary_labels(local_config)
+    snapshot = save_snapshot(local_config.artifacts / "binary-labels", labels, "test")
+    model_run = train_local(replace(local_config, epochs=2), snapshot=snapshot)
+    catalog_path = local_config.artifacts / "catalog.sqlite"
+    with Catalog(catalog_path, read_only=True) as catalog:
+        recorded = catalog.recordings()[0]
+    inputs = local_config.artifacts.parent / "external"
+    inputs.mkdir()
+    seen = inputs / "renamed.wav"
+    seen.write_bytes(recorded.path.read_bytes())
+    fresh = inputs / "SWIFT19_20261204_235958.wav"
+    sf.write(fresh, np.full(7 * SAMPLE_RATE, 0.42, dtype=np.float32), SAMPLE_RATE)
+    indexed_only = inputs / "recorder_20261204_120000.wav"
+    sf.write(indexed_only, np.zeros(SAMPLE_RATE, dtype=np.float32), SAMPLE_RATE)
+    with Catalog(catalog_path) as catalog:
+        catalog.add_recording(identify_recording(indexed_only))
+    catalog_before = catalog_path.read_bytes()
+    manifest = inputs / "manifest.csv"
+    manifest.write_text(
+        f"source_path,site_id,recording_start\n{seen.name},forest,\n{fresh.name},,\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(inference, "BacpipePerch", lambda *_args, **_kwargs: TinyBackend())
+
+    output = inference.run_inference(
+        local_config, inference.InferenceOptions(manifest=manifest, model_run=model_run)
+    )
+    summary = json.loads((output / "run_summary.json").read_text(encoding="utf-8"))
+    assert summary["scored_recordings"] == 1
+    assert summary["excluded"][0]["recording_id"] == recorded.recording_id
+    assert summary["cache_misses"] == 1
+    assert catalog_path.read_bytes() == catalog_before
+    rid = identify_recording(fresh).recording_id
+    matrix = output / "embeddings" / "perch_v2" / TinyBackend.config_id / f"{rid}.npy"
+    assert np.load(matrix).shape == (2, 2)
+    with (output / "embedding_rows.csv").open(newline="", encoding="utf-8") as handle:
+        mappings = list(csv.DictReader(handle))
+    assert [row["row_index"] for row in mappings] == ["0", "1"]
+    assert all(output / row["embedding_path"] == matrix for row in mappings)
+    with (output / "clip_predictions.csv").open(newline="", encoding="utf-8") as handle:
+        clips = list(csv.DictReader(handle))
+    assert [row["clip_start"] for row in clips] == [
+        "2026-12-04T23:59:58-06:00", "2026-12-05T00:00:03-06:00",
+    ]
+    assert [float(row["valid_audio_seconds"]) for row in clips] == [5, 2]
+    for row in clips:
+        assert row["site_id"] == "SWIFT19"
+        for species, cutoff in summary["thresholds"].items():
+            assert int(row[f"{species}_call"]) == (float(row[f"{species}_prob"]) >= cutoff)
+    with (output / "calling_activity.csv").open(newline="", encoding="utf-8") as handle:
+        hours = {
+            (row["scope"], row["hour"]): row
+            for row in csv.DictReader(handle) if row["species_id"] == "A"
+        }
+    for scope in ("site", "overall"):
+        assert hours[scope, "0"]["scored_recordings"] == "0"
+        assert hours[scope, "23"]["scored_recordings"] == "1"
+        expected = int(any(row["A_call"] == "1" for row in clips))
+        assert int(hours[scope, "23"]["positive_recordings"]) == expected
+    assert sorted(path.name for path in (output / "graphs").iterdir()) == [
+        "A.png", "B.png", "Overall.png",
+    ]
+    corpus = inference.run_inference(local_config, inference.InferenceOptions(catalog=True))
+    corpus_summary = json.loads((corpus / "run_summary.json").read_text(encoding="utf-8"))
+    exclusions = {row["recording_id"]: row["reason"] for row in corpus_summary["excluded"]}
+    assert exclusions[identify_recording(indexed_only).recording_id] == "no_compatible_cached_embeddings"
+    assert rid not in exclusions
+    assert corpus_summary["scored_recordings"] == 0
+    assert catalog_path.read_bytes() == catalog_before
 
 
 def test_training_merges_expert_votes_and_freezes_tie_artifact(local_config):
@@ -549,7 +641,15 @@ def test_training_excludes_reference_pairs_from_snapshot_provenance(local_config
     snapshot = save_snapshot(
         local_config.artifacts / "references", labels, "bigquery", raw_answers=answers
     )
+    local_config = replace(local_config, cv_folds=3)
     run = train_local(local_config, snapshot=snapshot)
+    with (run / "cv_examples.csv").open(newline="", encoding="utf-8") as handle:
+        cv_windows = {row["window_id"] for row in csv.DictReader(handle)}
+    with (run / "cv_binary_predictions.csv").open(newline="", encoding="utf-8") as handle:
+        exported = {row["window_id"] for row in csv.DictReader(handle)}
+    seed_windows = {window for window, _ in references}
+    assert cv_windows & seed_windows
+    assert exported == cv_windows - seed_windows
     run = generate_candidates_local(local_config, model_directory=run, snapshot=snapshot)
     candidates = [json.loads(line) for line in (run / "candidates.jsonl").read_text().splitlines()]
     actual = {(row["window_id"], row["query_species_id"]) for row in candidates}
