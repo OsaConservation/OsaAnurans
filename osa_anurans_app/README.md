@@ -87,6 +87,8 @@ Choose **Browse annotations** in the opening menu, or run:
    and grey (unsure). Previously present species start green. Confirm those prefilled
    answers explicitly to save them as part of your review.
 
+New reports skip clips with any saved expert answer, including **Unsure**. The
+generator checks the local expert database and the selected run's snapshot.
 The queue uses the newest completed suggestion report. Use **Suggestion type** to
 work through possible label issues or possible additional species. Use **Progress**
 to revisit saved suggestions. Enter the same expert name to resume the current
@@ -285,6 +287,107 @@ osa_anurans_app/
 
 ## Individual commands
 
+Run **Probe experiments** from the menu or use the command below. The seven
+configurations are linear species BCE and six 1024-unit ReLU MLPs. Species
+BCE and Focal Tree-Min each run plain and with both supervised mixers.
+The two remaining MLPs use basic vPU and full PU-MLC.
+
+```powershell
+.\osa_anurans_app\.venv\Scripts\python.exe -m osa_anurans_app.src.cli probe-experiments
+```
+
+- Use `--pause-species SCIELA` to exclude a species from this experiment, or
+  repeat `--species` to fit only specified catalog IDs.
+- Use `--holdout-model path/to/model-run` to reuse a compatible classifier's
+  holdout. With one registered El Silencio benchmark the command continues
+  after development ranking to score both the Osa holdout and El Silencio.
+  Use `--development-only` to stop after CV. With multiple versions select
+  one using `--external PATH`. Without a registered workspace only CV runs.
+- Each configuration uses three seeds and 100 epochs of AdamW per fit. Nested
+  recording-grouped CV learns F1 thresholds inside each training fold. With K
+  folds, budget up to 21 × K × (K + 1) fits.
+- Both PU trials use the same training windows as plain MLP. Each window
+  has at least one known label among the fitted species. Every batch member
+  belongs to the unlabeled pool, including confirmed positives. Only
+  positives supply explicit supervision. Species without positives in a
+  batch contribute no loss. Entirely positive-free batches skip the update.
+- PU-MLC follows the [authors' COCO example](https://github.com/TAKELAMAG/PU-MLC)
+  with gamma 0.55 and alpha 1, a temperature floor of 1e-6 and consistency
+  weight 1. Mixup pairs the two halves of a shuffled batch with one
+  Beta(0.3, 0.3) draw on frozen input embeddings. An odd middle row
+  participates only in the variational term. Scoring uses plain sigmoids.
+- Check each PU fit's `pu_pool.json` for window IDs and `mask_audit.json`
+  for cumulative positive and unlabeled counts in contributing batches.
+  `pu_vs_mlp.csv` gives paired AP and F1 differences by species and seed
+  for eligible comparisons.
+- Supervised mixing uses the post-ReLU features. Both branches run in parallel with
+  weights 2/3 for Manifold and 1/3 for MultiMix. Only labels known for all
+  contributors count. The sole supervised branch takes full weight. Check
+  fold reports for empty batches, inactive branches and skipped updates.
+- Open `overall-metrics.png` and `per-class-f1.png` for development means
+  and standard deviations. Ranking uses three-seed mean species macro AP
+  on assessed pairs shared by eligible configurations.
+- Intermittent mixing remains eligible if every outer fit made optimizer
+  updates and each enabled mixer produced a supervised mixture of distinct
+  clips at least once across the run. Otherwise the configuration is
+  unranked. Its available scores are descriptive and may cover fewer pairs.
+  See `comparison.csv` for reasons and per-seed counts.
+- `mixing.csv` summarizes each mixer over outer fits. Effective batches have
+  at least one supervised mixture of distinct clips. Retention counts all
+  known targets divided by all generated output slots. Loss share uses the
+  sum of actual weighted branch losses, including single-branch fallback.
+  A fold counts as effective if any seed mixed successfully in that fold.
+- See `comparison.csv` and `selection.json` inside the printed directory under
+  `outputs/probe-experiments/`. Run again with `--benchmark path/to/experiment`
+  to reuse the saved inputs and splits.
+
+### Osa and El Silencio benchmarks
+
+Run from the repository root. After registration and caching, plain
+`probe-experiments` runs CV and both benchmarks. To finish a completed
+development run without repeating CV, use `--evaluate` with its directory.
+
+```powershell
+$python = '.\osa_anurans_app\.venv\Scripts\python.exe'
+$experiment = '.\osa_anurans_app\outputs\probe-experiments\20261217T194407Z-b26ecd87'
+$dataset = '.\osa_anurans_app\outputs\inference-datasets\ElSilencio'
+& $python -m osa_anurans_app.src.cli register-silencio --source 'F:\Acoustics\Silencio' --dataset-dir $dataset
+& $python -m osa_anurans_app.src.cli cache-dataset --dataset-dir $dataset --model-run $experiment
+& $python -m osa_anurans_app.src.cli probe-experiments --evaluate $experiment
+```
+
+- Registration reads the WAVs and the two source tables `strong_labels.csv`
+  and `taxonomy_dict.csv`. Unmarked frog species are assumed absent. Calls
+  label every overlapping window. Padding adds no events. Registration
+  protects the source roots and content hashes from active imports using
+  `outputs/external-registry`. Re-register the same recordings after moving
+  audio. Keep the registry with the app's artifacts.
+- Only `cache-dataset` generates Perch vectors in this workflow. Repeating it
+  reuses validated recordings and repairs missing or corrupt matrices.
+  It can also take a saved standalone model directory. Never place evaluation
+  audio in the inbox. Re-encoding or cropping can evade exact hash checks.
+- The final command is also available through **Probe experiments** for
+  workspaces under `outputs/inference-datasets`. It requires a complete cache.
+  It fits all seven configurations on development recordings for three seeds,
+  using thresholds from each seed's saved out-of-fold scores. Both benchmarks
+  use the same 21 models. This exposes the Osa holdout. Reserve fresh data for
+  final validation if you use these reports to guide model development.
+- Look in `runs/<run-id>/evaluation/` under the dataset for `models/`,
+  `crosswalk.csv`, and the `Osa/` and `ElSilencio/` panels. Read
+  `comparison.csv`, `coverage.csv`, `per_species.csv` and the plots in each.
+  Scores remain in development order. Unranked trials are descriptive.
+  AP requires both classes. Macro F1 uses species with learned CV thresholds
+  across eligible trials and seeds. A saved call of -1 means unavailable.
+  Benchmark scores never change the development selection.
+- To reuse the cache for standalone inference, use `inference --dataset-dir
+  PATH --cache-only --model-run MODEL --selection all --timezone America/Bogota`.
+  Dataset mode always requires verified cached rows. Other audio collections
+  can use `register-dataset --dataset-dir PATH --audio-dir ROOT` or a source
+  CSV via `--manifest`. Each new label format needs its own reader to produce
+  a frozen benchmark before evaluation.
+
+### Other commands
+
 Use these instead of the menu when you want one step. All examples run from the
 repository root.
 
@@ -318,6 +421,7 @@ repository root.
 - `train` saves a multilabel model locally. Use `train --single-label` to fit the previous multiclass probe when working with a presence-only dataset. Generation can load models from either workflow.
 - Set `[training].cv_folds` in the config or use `train --cv-folds 3` to change the fold count. Use `0` to disable CV and use 0.5 thresholds. A five-fold run fits up to five fold probes plus the final probe.
 - CV runs save `cv_examples.csv` in matrix row order, `cv_pred_probs.npy` and `cv_targets.npy` in species column order, and `cv_summary.json` with coverage and threshold decisions. Unknown targets are `-1`, unavailable scores are NaN, and the outer test recordings are excluded from these files.
+- `cv_binary_predictions.csv` includes window and recording IDs, fold, start time in the source recording, source path, filename, and one column per species. Calls at or above the saved threshold are `1`, lower calls are `0`, and unavailable scores are blank. The export excludes windows identified as seeds in the annotation snapshot or as references in local import receipts.
 - `expert-suggestions` uses the selected CV run's original annotation snapshot. It writes a ranked `suggestions.csv` and a coverage `summary.json` under `outputs/expert-suggestions/`. Cleanlab flags resolved pairs with enough recording coverage. Unassessed suggestions come from windows with at least one resolved annotation and no vote record for the suggested species. Tied and unsure-only pairs are omitted, as are reference seed pairs.
 - Use `expert-suggestions --model-directory path/to/run` to select a saved CV run. `--min-presence` (default `0.5`) and `--limit-per-species` (default `20`) control unassessed suggestions. Cleanlab label issues are listed first. Scores are model evidence for an annotator to check.
 - `multilabel-coverage` reads the saved annotation snapshot and local embedding index.

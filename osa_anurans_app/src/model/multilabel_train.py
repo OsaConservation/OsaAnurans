@@ -22,32 +22,59 @@ from .train import _configuration_metadata, validate_training_settings
 logger = logging.getLogger(__name__)
 
 
-def _fit_probe(train: ProbeDataset, config: AppConfig, device: str) -> LinearProbe:
+def _fit_probe(train: ProbeDataset, config: AppConfig, device: str, *, step=None, model=None) -> torch.nn.Module:
     """Train on known binary targets, masking unknowns before calculating loss."""
     torch.manual_seed(config.seed)
     generator = torch.Generator().manual_seed(config.seed)
-    model = LinearProbe(len(train[0][0]), train.targets.shape[1]).to(device)
-    loader = DataLoader(train, batch_size=config.batch_size, shuffle=True, generator=generator)
-    optimizer = torch.optim.Adam(model.parameters(), lr=config.learning_rate)
+    if model is None:
+        model = LinearProbe(len(train[0][0]), train.targets.shape[1])
+    model = model.to(device)
+    # Nested CV revisits the same frozen vectors every epoch. Bound the per-fit cache.
+    data = train
+    if step is not None and len(train) * train[0][0].nbytes <= 128 * 1024**2:
+        data = torch.utils.data.TensorDataset(
+            torch.from_numpy(train.store.read_batch(train.rows)), torch.from_numpy(train.targets)
+        )
+    loader = DataLoader(data, batch_size=config.batch_size, shuffle=True, generator=generator)
+    if step is None:
+        optimizer = torch.optim.Adam(model.parameters(), lr=config.learning_rate)
+    else:
+        optimizer = torch.optim.AdamW(model.parameters(), lr=config.learning_rate, weight_decay=1e-6)
+        schedule = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, config.epochs)
     model.train()
     for epoch in range(config.epochs):
         loss_sum = torch.zeros((), device=device)
         correct = torch.zeros((), dtype=torch.long, device=device)
         known_pairs = 0
+        updates = 0
         for embeddings, targets in loader:
             targets = targets.to(device)
             known = targets != UNKNOWN_TARGET
-            logits = model(embeddings.to(device))[known]
-            known_targets = targets[known]
-            loss = F.binary_cross_entropy_with_logits(logits, known_targets)
+            if not known.any():
+                continue
+            if step is None:
+                logits = model(embeddings.to(device))[known]
+                known_targets = targets[known]
+                loss = F.binary_cross_entropy_with_logits(logits, known_targets)
+            else:
+                loss = step(model, embeddings.to(device), targets)
+                if loss is None:
+                    continue
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
 
+            updates += 1
+            if step is not None:
+                continue
             count = known_targets.numel()
             known_pairs += count
             loss_sum += loss.detach() * count
             correct += ((logits.detach() >= 0) == known_targets).sum()
+        if step is not None:
+            if updates:
+                schedule.step()
+            continue
         logger.info(
             "Epoch [%d/%d], Loss: %.4f, Accuracy: %.2f%%",
             epoch + 1,
@@ -325,5 +352,9 @@ def train_multilabel_classifier(
     _write_split(output_dir / "split.csv", species_ids, train, test)
     if cv is not None:
         cv.save(output_dir, species_ids, threshold_report)
+        cv.save_binary_predictions(
+            output_dir, species_ids, threshold_report,
+            artifacts=config.artifacts, snapshot=dataset.snapshot,
+        )
     _report_test_results(metrics["test"], len(held_out))
     return held_out

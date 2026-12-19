@@ -12,8 +12,10 @@ from tempfile import TemporaryDirectory
 import numpy as np
 from cleanlab.filter import find_label_issues
 
+from .annotation_merge import snapshot_expert_windows
 from .annotations import load_reference_seed_pairs, load_snapshot
 from .config import AppConfig
+from .expert_queue import reviewed_windows
 from .files import write_json
 from .model.multilabel import UNKNOWN_TARGET
 from .pipeline import latest_classifier_run, new_run_id
@@ -160,6 +162,8 @@ def generate_expert_suggestions(
         (label.window_id, label.species_id): label.response for label in load_snapshot(snapshot)
     }
     seeds = load_reference_seed_pairs(snapshot)
+    reviewed = reviewed_windows(config.artifacts) | snapshot_expert_windows(snapshot)
+    unreviewed = np.array([example.window_id not in reviewed for example in examples], dtype=bool)
     resolved_windows = {window for (window, _), label in labels.items() if label is not None}
     annotated = np.array(
         [example.window_id in resolved_windows for example in examples], dtype=bool
@@ -175,7 +179,7 @@ def generate_expert_suggestions(
         ):
             raise ValueError(f"CV targets for {species} do not match the saved snapshot")
         presence = scores[:, column]
-        eligible = np.isfinite(presence) & np.array(
+        eligible = unreviewed & np.isfinite(presence) & np.array(
             [pair not in seeds for pair in pairs], dtype=bool
         )
         unassessed = eligible & annotated & (presence >= min_presence)

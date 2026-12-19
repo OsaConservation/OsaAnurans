@@ -210,6 +210,25 @@ def save_snapshot(
     return directory
 
 
+def load_reference_hashes(artifacts: Path) -> set[str]:
+    """Identify reference audio from committed local import receipts."""
+    hashes = set()
+    for path in (artifacts / "species-imports").glob("*/receipt.json"):
+        receipt = json.loads(path.read_text(encoding="utf-8"))
+        if receipt.get("stage") not in {"metadata_committed", "refreshed", "complete"}:
+            continue
+        reference_species = {
+            row["species_id"] for row in receipt.get("rows", {}).get("reference_media", [])
+        }
+        hashes.update(
+            entry["content_hash"]
+            for entry in receipt.get("inputs", [])
+            if entry.get("content_hash")
+            and entry.get("add_as_reference", entry["species_id"] in reference_species)
+        )
+    return hashes
+
+
 def load_reference_seed_pairs(directory: Path) -> set[tuple[str, str]]:
     """Read reference/template provenance from the snapshot's original answers.
 
