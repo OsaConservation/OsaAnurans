@@ -15,6 +15,7 @@ from tqdm import tqdm
 from .audio import file_hash, recording_windows
 from .bacpipe_adapter import CHECKPOINT_FILE, BacpipePerch
 from .catalog import Catalog
+from .external_dataset import cached_rows, inventory
 from .files import write_json
 from .inference_inputs import (
     InferenceOptions,
@@ -58,7 +59,11 @@ def _prepare(config, options, catalog, zone, summary):
             raise ValueError(f"Invalid model species or embedding configuration ID: {name!r}")
     latest_path = config.artifacts / "latest.json"
     latest = read_json(latest_path) if latest_path.is_file() else {}
-    sources = collect_sources(options, catalog, zone, summary["failures"])
+    if options.dataset_dir:
+        uid, sources = inventory(config, options.dataset_dir, zone)
+        summary["dataset_uuid"] = uid
+    else:
+        sources = collect_sources(options, catalog, zone, summary["failures"])
     windows = {
         source.recording.recording_id: recording_windows(source.recording) for source in sources
     }
@@ -84,7 +89,10 @@ def _prepare(config, options, catalog, zone, summary):
             })
             continue
         selected.append(source)
-    cached = _cached_rows(catalog, model, selected, windows)
+    if options.dataset_dir:
+        cached = cached_rows(options.dataset_dir, selected, model.config_id, model.embedding_dimension)
+    else:
+        cached = _cached_rows(catalog, model, selected, windows)
     if options.catalog:
         for source in selected:
             recording = source.recording
@@ -238,8 +246,10 @@ def _record_failure(summary, options, recording, error):
 
 
 def run_inference(config, options: InferenceOptions) -> Path | None:
-    if sum(map(bool, (options.catalog, options.audio_dir, options.manifest))) != 1:
-        raise ValueError("Select one of --catalog, --audio-dir, or --manifest")
+    if sum(map(bool, (options.catalog, options.audio_dir, options.manifest, options.dataset_dir))) != 1:
+        raise ValueError("Select one of --catalog, --audio-dir, --manifest or --dataset-dir")
+    if options.cache_only and not options.dataset_dir:
+        raise ValueError("--cache-only requires --dataset-dir")
     if options.selection not in {"unseen", "unlabeled", "all"}:
         raise ValueError(f"Invalid recording selection: {options.selection}")
     if options.snapshot is not None and options.selection != "unlabeled":
@@ -248,7 +258,10 @@ def run_inference(config, options: InferenceOptions) -> Path | None:
         zone = ZoneInfo(options.timezone)
     except ZoneInfoNotFoundError as error:
         raise ValueError(f"Unknown timezone: {options.timezone}") from error
-    destination = (options.output_dir or config.artifacts / "inference" / new_run_id()).resolve()
+    base = options.dataset_dir / "runs" if options.dataset_dir else config.artifacts / "inference"
+    destination = (options.output_dir or base / new_run_id()).resolve()
+    if options.dataset_dir and not destination.is_relative_to(options.dataset_dir.resolve() / "runs"):
+        raise ValueError("Dataset outputs must stay inside its runs directory")
     if destination.exists():
         raise ValueError(f"Inference output must be a new directory: {destination}")
     catalog_path = config.artifacts / "catalog.sqlite"
@@ -279,7 +292,7 @@ def run_inference(config, options: InferenceOptions) -> Path | None:
         stage = Path(tempfile.mkdtemp(prefix=f".{destination.name}-", dir=destination.parent))
     try:
         with (
-            Catalog(catalog_path, read_only=True) if catalog_path.is_file() else nullcontext()
+            Catalog(catalog_path, read_only=True) if catalog_path.is_file() and not options.dataset_dir else nullcontext()
         ) as catalog:
             model, selected, windows, cached = _prepare(config, options, catalog, zone, summary)
         summary["indexed_cache_hits"] = len(cached)

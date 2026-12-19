@@ -1,5 +1,6 @@
 """Local window identities and explicit mappings to embedding array rows."""
 
+import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -28,6 +29,7 @@ class Catalog:
     def __init__(self, path: Path, *, read_only: bool = False):
         """Open a catalog; read-only access never creates or initializes it."""
         self.path = path
+        self.protected_audio = {}
         if read_only:
             self.connection = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
         else:
@@ -84,6 +86,14 @@ class Catalog:
         if recording.sample_rate <= 0 or recording.frames <= 0:
             raise ValueError("A recording needs a positive sample rate and frame count")
         path = str(recording.path.resolve())
+        for registry in (self.path.parent / "external-registry").glob("*.json"):
+            stamp = registry.stat().st_mtime_ns
+            if self.protected_audio.get(registry, (None,))[0] != stamp:
+                data = json.loads(registry.read_text(encoding="utf-8"))
+                self.protected_audio[registry] = stamp, set(data["hashes"]), list(map(Path,data["roots"]))
+            _, hashes, roots = self.protected_audio[registry]
+            if recording.content_hash in hashes or any(Path(path).is_relative_to(root) for root in roots):
+                raise ValueError(f"Protected external dataset audio: {path}")
         with self.connection:
             existing = self.connection.execute(
                 "SELECT content_hash, sample_rate, frames FROM recordings WHERE recording_id=?",
