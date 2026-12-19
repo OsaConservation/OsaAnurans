@@ -31,6 +31,8 @@ class InferenceOptions:
     site_from_parent: bool = False
     dry_run: bool = False
     skip_invalid: bool = False
+    dataset_dir: Path | None = None
+    cache_only: bool = False
 
 
 @dataclass(frozen=True)

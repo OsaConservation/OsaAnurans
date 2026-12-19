@@ -374,6 +374,13 @@ def import_local(
     """
     # 1. Discover inputs and create an import-specific progress report.
     validate_import_sources(config)
+    for entry in (config.artifacts / "external-registry").glob("*.json"):
+        registered = json.loads(entry.read_text(encoding="utf-8"))
+        for root in config.audio_roots:
+            for source in [*registered["roots"], registered["workspace"]]:
+                external = Path(source).resolve()
+                if root.resolve().is_relative_to(external) or external.is_relative_to(root.resolve()):
+                    raise ValueError(f"Active import overlaps protected dataset: {external}")
     run_id = new_run_id()
     report_dir = config.artifacts / "imports" / run_id
     report_dir.mkdir(parents=True)
@@ -573,7 +580,9 @@ def merge_annotations_local(config: AppConfig, *, snapshot: Path | None = None) 
     )
 
 
-def _local_model_inputs(config, snapshot=None, config_id=None, *, read_only=False):
+def _local_model_inputs(
+    config, snapshot=None, config_id=None, *, read_only=False, merge_expert=True
+):
     """Resolve saved labels and embeddings without reading original recordings."""
     from .annotation_merge import merge_annotation_snapshot
 
@@ -592,21 +601,23 @@ def _local_model_inputs(config, snapshot=None, config_id=None, *, read_only=Fals
     with Catalog(catalog_path, read_only=read_only) as catalog:
         rows = catalog.embedding_rows(config_id)
 
-    snapshot = merge_annotation_snapshot(
-        snapshot, config.artifacts, config.artifacts / "merged-annotations" / new_run_id()
-    )
+    if merge_expert:
+        snapshot = merge_annotation_snapshot(
+            snapshot, config.artifacts, config.artifacts / "merged-annotations" / new_run_id()
+        )
     labels = load_snapshot(snapshot)
     return rows, labels, snapshot, config_id
 
 
 def load_multilabel_local(
-    config: AppConfig, *, snapshot: Path | None = None, config_id: str | None = None
+    config: AppConfig, *, snapshot: Path | None = None, config_id: str | None = None,
+    merge_expert: bool = True,
 ):
     """Load sparse multilabel targets from an existing snapshot and catalog."""
     from .model.multilabel import build_multilabel_dataset
 
     rows, labels, snapshot, config_id = _local_model_inputs(
-        config, snapshot, config_id, read_only=True
+        config, snapshot, config_id, read_only=True, merge_expert=merge_expert
     )
     return build_multilabel_dataset(rows, labels, config_id=config_id, snapshot=snapshot)
 
@@ -698,6 +709,8 @@ def _candidate_model(config, config_id, directory):
         return None, None
     directory = directory.resolve()
     if (directory / "model.json").exists():
+        if any((parent / "benchmark.json").is_file() for parent in directory.parents):
+            raise ValueError("Probe experiment models cannot be used for candidate generation")
         from .model.model import load_artifact
 
         artifact = load_artifact(directory, config.device)

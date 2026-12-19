@@ -32,12 +32,24 @@ def choose_device(requested: str) -> str:
     return requested
 
 
+class MLPProbe(torch.nn.Module):
+    """Mix at the 1024-unit post-ReLU representation. Return logits for stable losses."""
+
+    def __init__(self, inputs, outputs):
+        super().__init__()
+        self.hidden = torch.nn.Sequential(torch.nn.Linear(inputs, 1024), torch.nn.ReLU())
+        self.classifier = torch.nn.Linear(1024, outputs)
+
+    def forward(self, inputs):
+        return self.classifier(self.hidden(inputs))
+
+
 @dataclass
 class ProbeArtifact:
     """Keep a trained bacpipe probe with the metadata needed to interpret it.
 
     Fields:
-    - model: Linear layer producing one logit per trained species.
+    - model: Module producing one logit per trained species.
     - species_ids: Species order matching output columns.
     - config_id: Embedding configuration accepted by this classifier.
     - run_id: Training run identity, also used when generating candidate IDs.
@@ -45,7 +57,7 @@ class ProbeArtifact:
     - thresholds: Multilabel presence cutoffs by species, defaulting to 0.5.
     """
 
-    model: LinearProbe
+    model: LinearProbe | MLPProbe
     species_ids: tuple[str, ...]
     config_id: str
     run_id: str
@@ -68,6 +80,8 @@ class ProbeArtifact:
     @property
     def embedding_dimension(self) -> int:
         """Return the number of features required in each input vector."""
+        if isinstance(self.model, MLPProbe):
+            return self.model.hidden[0].in_features
         return self.model.probe.in_features
 
     def predict_logits(self, embeddings: np.ndarray) -> np.ndarray:
@@ -124,6 +138,8 @@ def save_artifact(artifact: ProbeArtifact, directory: Path) -> None:
         {
             "format_version": 2 if artifact.task == MULTILABEL_TASK else 1,
             "task": artifact.task,
+            **({"architecture": "mlp-1024-relu"}
+               if isinstance(artifact.model, MLPProbe) else {}),
             "embedding_config_id": artifact.config_id,
             "embedding_dimension": artifact.embedding_dimension,
             "species_ids": list(artifact.species_ids),
@@ -138,7 +154,7 @@ def load_artifact(directory: Path, device: str = "cpu") -> ProbeArtifact:
 
     Steps:
     1. Check format, task, unique species order, and saved cutoffs.
-    2. Construct the matching linear layer on the requested device.
+    2. Construct the matching probe on the requested device.
     3. Load weights only and switch the model to evaluation mode.
 
     Returns:
@@ -160,7 +176,10 @@ def load_artifact(directory: Path, device: str = "cpu") -> ProbeArtifact:
     ):
         raise ValueError("Invalid artifact presence thresholds")
     device = choose_device(device)
-    model = LinearProbe(metadata["embedding_dimension"], len(species)).to(device)
+    if metadata.get("architecture") == "mlp-1024-relu":
+        model = MLPProbe(metadata["embedding_dimension"], len(species)).to(device)
+    else:
+        model = LinearProbe(metadata["embedding_dimension"], len(species)).to(device)
     model.load_state_dict(
         torch.load(directory / "model.pt", map_location=device, weights_only=True)
     )

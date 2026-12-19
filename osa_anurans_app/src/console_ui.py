@@ -88,12 +88,15 @@ def workflow_labels(config) -> dict[str, str]:
 def _workflow_menu(selected: list[str], config):
     """Show step checkboxes and action buttons together on the opening screen."""
     checked = set(selected)
-    rows = list(STEP_LABELS) + ["continue", "browse", "inference", "cloud-usage", "exit"]
+    rows = list(STEP_LABELS) + [
+        "continue", "browse", "probe-experiments", "inference", "cloud-usage", "exit"
+    ]
     labels = {
         **workflow_labels(config),
         "continue": "Continue",
         "exit": "Exit",
         "inference": "Inference on unseen corpus",
+        "probe-experiments": "Probe experiments (7 models including vPU and PU-MLC, nested CV)",
         "browse": "Browse annotations (saved answers and local audio)",
         "cloud-usage": "Check Google Cloud usage",
     }
@@ -236,6 +239,24 @@ def display_workflow_review(workflow: Workflow, config) -> None:
                 "     Delete clips not used by current candidates or references; keep local data."
             )
     print("\nAll steps run automatically after starting.")
+
+
+def choose_probe_benchmark(config) -> str | Path | tuple[Path, Path] | None:
+    """Choose current inputs or replay a benchmark with a saved split."""
+    benchmarks = sorted(
+        (path.parent for path in (config.artifacts / "probe-experiments").glob("*/split.csv")),
+        reverse=True,
+    )
+    choices = [questionary.Choice("Use current inputs", value="current")]
+    datasets = sorted((config.artifacts / "inference-datasets").glob("*/benchmarks/*/manifest.json"))
+    for experiment in benchmarks:
+        if not (experiment / "metrics.json").is_file():
+            continue
+        for manifest in datasets:
+            label = f"Evaluate {experiment.name} on Osa + {manifest.parents[2].name} {manifest.parent.name[:10]}"
+            choices.append(questionary.Choice(label, value=(experiment, manifest.parent)))
+    choices.extend(questionary.Choice(f"Replay {path.name}", value=path) for path in benchmarks)
+    return _select("Choose a probe benchmark", choices)
 
 
 def choose_run(config) -> Path | None:

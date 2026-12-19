@@ -10,6 +10,7 @@ Commands:
 - import: Save window WAVs and embeddings; optional CSV for one-time seed labels.
 - train: Train a classifier and save train/test results locally.
 - multilabel-coverage: Report local multilabel recording coverage.
+- probe-experiments: Compare BCE, Focal Tree-Min, vPU and PU-MLC probes.
 - expert-suggestions: Rank expert annotation suggestions from saved CV results.
 - merge-annotations: Export standard and expert answers with effective consensus.
 - generate: Generate candidates using saved labels and an optional saved classifier.
@@ -34,7 +35,13 @@ from pathlib import Path
 
 from .catalog import Catalog
 from .config import default_config, load_config
-from .console_ui import STEP_LABELS, Workflow, choose_run, configure_workflow
+from .console_ui import (
+    STEP_LABELS,
+    Workflow,
+    choose_probe_benchmark,
+    choose_run,
+    configure_workflow,
+)
 from .pipeline import generate_candidates_local, import_local, refresh_annotations, train_local
 
 logger = logging.getLogger(__name__)
@@ -124,6 +131,34 @@ def parser() -> argparse.ArgumentParser:
                 help="Saved classifier run; defaults to the latest compatible model",
             )
     commands.add_parser("status", help="Show local catalog counts")
+    probe = commands.add_parser(
+        "probe-experiments",
+        help="Run development CV, then evaluate on Osa and registered El Silencio audio",
+        description="Run development CV and evaluate both benchmarks when El Silencio is registered.",
+    )
+    probe.add_argument("--snapshot", type=Path)
+    probe.add_argument("--embedding-config")
+    probe.add_argument("--taxonomy", type=Path)
+    probe.add_argument("--species-catalog", type=Path)
+    probe.add_argument("--species", action="append", help="Include a catalog ID, repeatable")
+    probe.add_argument("--pause-species", action="append", default=[], help="Pause an ID, repeatable")
+    probe.add_argument("--benchmark", type=Path, help="Replay a saved experiment directory")
+    probe.add_argument("--holdout-model", type=Path, help="Reuse a compatible model's holdout")
+    probe.add_argument("--evaluate", type=Path, help="Refit a completed experiment for Osa and an external benchmark")
+    probe.add_argument("--external", type=Path, help="Frozen external benchmark directory")
+    probe.add_argument("--development-only", action="store_true", help="Stop after CV without scoring either benchmark")
+    silencio = commands.add_parser("register-silencio", help="Freeze El Silencio labels and inventory")
+    silencio.add_argument("--source", type=Path, default=Path(r"F:\Acoustics\Silencio"))
+    silencio.add_argument("--dataset-dir", type=Path)
+    register = commands.add_parser("register-dataset", help="Register isolated inference audio")
+    register.add_argument("--dataset-dir", type=Path, required=True)
+    roots = register.add_mutually_exclusive_group(required=True)
+    roots.add_argument("--audio-dir", action="append", type=Path)
+    roots.add_argument("--manifest", type=Path)
+    register.add_argument("--timezone", default="America/Costa_Rica")
+    cache = commands.add_parser("cache-dataset", help="Populate missing external Perch matrices")
+    cache.add_argument("--dataset-dir", type=Path, required=True)
+    cache.add_argument("--model-run", type=Path, required=True, help="Saved model or completed probe experiment")
     merge = commands.add_parser("merge-annotations", help="Export pooled standard and expert answers")
     merge.add_argument("--snapshot", type=Path)
     expert = commands.add_parser(
@@ -150,6 +185,8 @@ def parser() -> argparse.ArgumentParser:
     inference = commands.add_parser("inference", help="Score recordings and graph calling activity")
     source = inference.add_mutually_exclusive_group(required=True)
     source.add_argument("--catalog", action="store_true", help="Use already embedded corpus audio")
+    source.add_argument("--dataset-dir", type=Path)
+    inference.add_argument("--cache-only", action="store_true")
     source.add_argument("--audio-dir", action="append", type=Path, help="Scan a folder recursively")
     source.add_argument("--manifest", type=Path, help="CSV with source paths and optional metadata")
     inference.add_argument("--model-run", type=Path)
@@ -267,6 +304,28 @@ def _execute_cloud(args, config) -> None:
             print("Run was already published; current cloud candidate queue preserved.")
 
 
+def _probe_external(config, external, evaluation, development_only):
+    if development_only:
+        if evaluation or external:
+            raise ValueError("--development-only conflicts with --evaluate and --external")
+        return None
+    if external:
+        if not (external / "manifest.json").is_file():
+            raise ValueError(f"Missing frozen benchmark manifest in {external}")
+        return external
+    workspace = config.artifacts / "inference-datasets" / "ElSilencio"
+    if not workspace.exists() and not evaluation:
+        print("El Silencio is not registered. Running development CV only.")
+        return None
+    versions = list((workspace / "benchmarks").glob("*/manifest.json"))
+    if len(versions) != 1:
+        raise ValueError(
+            f"Found {len(versions)} El Silencio benchmarks. Specify --external PATH "
+            "or use --development-only for CV alone."
+        )
+    return versions[0].parent
+
+
 def execute(args, config, interactive: bool = False) -> None:
     """Call the function for the selected command.
 
@@ -296,6 +355,64 @@ def execute(args, config, interactive: bool = False) -> None:
         output = merge_annotations_local(config, snapshot=args.snapshot)
         print("Merged annotation snapshot:", output)
         print("Expert ties:", output / "expert_ties.csv")
+        return
+    if args.action == "register-silencio":
+        from .silencio import freeze
+
+        workspace = args.dataset_dir or config.artifacts / "inference-datasets" / "ElSilencio"
+        print("Frozen benchmark:", freeze(config, workspace, args.source))
+        return
+    if args.action == "register-dataset":
+        from .external_dataset import register
+        from .inference_inputs import InferenceOptions
+
+        options = InferenceOptions(audio_dir=args.audio_dir, manifest=args.manifest, timezone=args.timezone)
+        print("Dataset:", register(config, args.dataset_dir, options))
+        return
+    if args.action == "cache-dataset":
+        from .external_dataset import populate
+
+        print("Verified recordings:", populate(config, args.dataset_dir, args.model_run))
+        return
+    if args.action == "probe-experiments":
+        from .model.probe_experiments import run_probe_experiments
+
+        benchmark = getattr(args, "benchmark", None)
+        evaluation = getattr(args, "evaluate", None)
+        external = getattr(args, "external", None)
+        if interactive:
+            selection = choose_probe_benchmark(config)
+            if selection is None:
+                return
+            benchmark = selection if isinstance(selection, Path) else None
+            if isinstance(selection, tuple):
+                evaluation, external = selection
+        external = _probe_external(
+            config, external, evaluation, getattr(args, "development_only", False)
+        )
+        if external:
+            print(f"Benchmark evaluation enabled for the Osa holdout and {external}", flush=True)
+        if evaluation:
+            if any(getattr(args, key, None) for key in (
+                "snapshot", "embedding_config", "taxonomy", "species_catalog", "species",
+                "pause_species", "benchmark", "holdout_model",
+            )):
+                raise ValueError("Use --evaluate without development options")
+        else:
+            evaluation = run_probe_experiments(
+                config, snapshot=getattr(args, "snapshot", None),
+                embedding_config=getattr(args, "embedding_config", None),
+                taxonomy=getattr(args, "taxonomy", None),
+                species_catalog=getattr(args, "species_catalog", None),
+                include=getattr(args, "species", None), pause=getattr(args, "pause_species", ()),
+                benchmark=benchmark,
+                holdout_model=getattr(args, "holdout_model", None),
+            )
+            print("Development results:", evaluation, flush=True)
+        if external:
+            from .model.probe_evaluation import evaluate
+
+            print("Benchmark reports:", evaluate(config, evaluation, external))
         return
     if args.action == "expert-suggestions":
         from .expert_suggestions import generate_expert_suggestions
@@ -344,6 +461,7 @@ def execute(args, config, interactive: bool = False) -> None:
                 output_dir=args.output_dir, timezone=args.timezone,
                 site_from_parent=args.site_from_parent, dry_run=args.dry_run,
                 skip_invalid=args.skip_invalid,
+                dataset_dir=args.dataset_dir, cache_only=args.cache_only,
             )
         run_inference(config, options)
         return
