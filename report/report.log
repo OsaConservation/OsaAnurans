@@ -1,4 +1,4 @@
-This is pdfTeX, Version 3.141592653-2.6-1.40.28 (MiKTeX 25.12) (preloaded format=pdflatex 2026.10.28)  10 NOV 2026 14:43
+This is pdfTeX, Version 3.141592653-2.6-1.40.28 (MiKTeX 25.12) (preloaded format=pdflatex 2026.10.28)  19 DEC 2026 09:32
 entering extended mode
  restricted \write18 enabled.
  file:line:error style messages enabled.
@@ -478,73 +478,87 @@ LaTeX Font Info:    External font `cmex10' loaded for size
 (Font)              <7> on input line 20.
 LaTeX Font Info:    External font `cmex10' loaded for size
 (Font)              <5> on input line 20.
+<supplementary/Halfway_deployments.png, id=124, 238.39063pt x 312.16624pt>
+File: supplementary/Halfway_deployments.png Graphic file (type png)
+<use supplementary/Halfway_deployments.png>
+Package pdftex.def Info: supplementary/Halfway_deployments.png  used on input line 48.
+(pdftex.def)             Requested size: 345.0pt x 451.79588pt.
  [1
 
-{C:/Users/Conservación Osa 9/AppData/Local/MiKTeX/fonts/map/pdftex/pdftex.map}]
-<supplementary/Initial/overview/overview_metrics_knn_probing_av-bi-mi-pe-be.png, id=127, 867.24pt x 433.62pt>
+{C:/Users/Conservación Osa 9/AppData/Local/MiKTeX/fonts/map/pdftex/pdftex.map}] [2 <./supplementary/Halfway_deployments.png>] [3]
+<supplementary/Initial/overview/overview_metrics_knn_probing_av-bi-mi-pe-be.png, id=155, 867.24pt x 433.62pt>
 File: supplementary/Initial/overview/overview_metrics_knn_probing_av-bi-mi-pe-be.png Graphic file (type png)
 <use supplementary/Initial/overview/overview_metrics_knn_probing_av-bi-mi-pe-be.png>
-Package pdftex.def Info: supplementary/Initial/overview/overview_metrics_knn_probing_av-bi-mi-pe-be.png  used on input line 53.
+Package pdftex.def Info: supplementary/Initial/overview/overview_metrics_knn_probing_av-bi-mi-pe-be.png  used on input line 74.
 (pdftex.def)             Requested size: 345.0pt x 172.49876pt.
-<supplementary/Initial/overview/comparison_knn_probing_av-bi-mi-pe-be.png, id=129, 867.24pt x 578.16pt>
+<supplementary/Initial/overview/comparison_knn_probing_av-bi-mi-pe-be.png, id=156, 867.24pt x 578.16pt>
 File: supplementary/Initial/overview/comparison_knn_probing_av-bi-mi-pe-be.png Graphic file (type png)
 <use supplementary/Initial/overview/comparison_knn_probing_av-bi-mi-pe-be.png>
-Package pdftex.def Info: supplementary/Initial/overview/comparison_knn_probing_av-bi-mi-pe-be.png  used on input line 58.
+Package pdftex.def Info: supplementary/Initial/overview/comparison_knn_probing_av-bi-mi-pe-be.png  used on input line 79.
 (pdftex.def)             Requested size: 345.0pt x 229.99835pt.
-<supplementary/Initial/aves_especies/plots/probe_results_knn_aves_especies.png, id=130, 867.24pt x 578.16pt>
+<supplementary/Initial/aves_especies/plots/probe_results_knn_aves_especies.png, id=157, 867.24pt x 578.16pt>
 File: supplementary/Initial/aves_especies/plots/probe_results_knn_aves_especies.png Graphic file (type png)
 <use supplementary/Initial/aves_especies/plots/probe_results_knn_aves_especies.png>
-Package pdftex.def Info: supplementary/Initial/aves_especies/plots/probe_results_knn_aves_especies.png  used on input line 63.
+Package pdftex.def Info: supplementary/Initial/aves_especies/plots/probe_results_knn_aves_especies.png  used on input line 84.
 (pdftex.def)             Requested size: 345.0pt x 229.99835pt.
-<supplementary/IncreaseClasses/probe_results_knn_aves_especies.png, id=131, 867.24pt x 1098.504pt>
+<supplementary/IncreaseClasses/probe_results_knn_aves_especies.png, id=158, 867.24pt x 1098.504pt>
 File: supplementary/IncreaseClasses/probe_results_knn_aves_especies.png Graphic file (type png)
 <use supplementary/IncreaseClasses/probe_results_knn_aves_especies.png>
-Package pdftex.def Info: supplementary/IncreaseClasses/probe_results_knn_aves_especies.png  used on input line 70.
+Package pdftex.def Info: supplementary/IncreaseClasses/probe_results_knn_aves_especies.png  used on input line 91.
 (pdftex.def)             Requested size: 345.0pt x 436.99689pt.
- [2] [3 <./supplementary/Initial/overview/overview_metrics_knn_probing_av-bi-mi-pe-be.png> <./supplementary/Initial/overview/comparison_knn_probing_av-bi-mi-pe-be.png>]
-<supplementary/Avex/overview_metrics_linear_probing_bi-av-av-pe.png, id=144, 867.24pt x 433.62pt>
+<supplementary/Avex/overview_metrics_linear_probing_bi-av-av-pe.png, id=159, 867.24pt x 433.62pt>
 File: supplementary/Avex/overview_metrics_linear_probing_bi-av-av-pe.png Graphic file (type png)
 <use supplementary/Avex/overview_metrics_linear_probing_bi-av-av-pe.png>
-Package pdftex.def Info: supplementary/Avex/overview_metrics_linear_probing_bi-av-av-pe.png  used on input line 77.
+Package pdftex.def Info: supplementary/Avex/overview_metrics_linear_probing_bi-av-av-pe.png  used on input line 98.
 (pdftex.def)             Requested size: 345.0pt x 172.49876pt.
- [4 <./supplementary/Initial/aves_especies/plots/probe_results_knn_aves_especies.png>] [5 <./supplementary/IncreaseClasses/probe_results_knn_aves_especies.png>] [6 <./supplementary/Avex/overview_metrics_linear_probing_bi-av-av-pe.png>]
-Overfull \hbox (2.16733pt too wide) in paragraph at lines 94--96
+ [4] [5 <./supplementary/Initial/overview/overview_metrics_knn_probing_av-bi-mi-pe-be.png> <./supplementary/Initial/overview/comparison_knn_probing_av-bi-mi-pe-be.png>] [6 <./supplementary/Initial/aves_especies/plots/probe_results_knn_aves_especies.png>] [7 <./supplementary/IncreaseClasses/probe_results_knn_aves_especies.png>]
+Overfull \hbox (2.16733pt too wide) in paragraph at lines 115--117
 \OT1/cmr/m/n/10 neigh-bour, en-cour-ag-ing cov-er-age of un-der-x-plored re-gions of the em-bed-ding space.
  []
 
-[7] [8] [9]
-Overfull \hbox (1.60448pt too wide) in paragraph at lines 199--199
+[8 <./supplementary/Avex/overview_metrics_linear_probing_bi-av-av-pe.png>]
+Overfull \hbox (4.15074pt too wide) in paragraph at lines 156--157
+\OT1/cmr/m/n/10 con-fused with dis-tant macaw calls, as in SWIFT29[]20210414[]124023[]485[]490.wav 
+ []
+
+[9] [10]
+Overfull \hbox (16.84781pt too wide) in paragraph at lines 195--196
+\OT1/cmr/m/n/10 con-nects with au-dio record-ings stored on Google Cloud Stor-age to serve Uncertainty-
+ []
+
+[11] [12]
+Overfull \hbox (1.60448pt too wide) in paragraph at lines 255--255
 []\OT1/cmr/m/n/10 Jos^^Se Se-basti^^San []Nungo Man-rique, Fran-cisco G^^Somez, and Freddy Hern^^Sandez-
  []
 
 
-Overfull \hbox (1.57065pt too wide) in paragraph at lines 199--199
+Overfull \hbox (1.57065pt too wide) in paragraph at lines 255--255
 []\OT1/cmr/m/n/10 Daniel S. Park et al. ``SpecAug-ment: A Sim-ple Data Aug-men-ta-tion Method
  []
 
-[10] [11] (report.aux)
+[13] [14] (report.aux)
  ***********
 LaTeX2e <2025-11-01>
 L3 programming layer <2025-12-24>
  ***********
 Package rerunfilecheck Info: File `report.out' has not changed.
-(rerunfilecheck)             Checksum: 4914213EFA420C78452A35385AC271C8;2945.
+(rerunfilecheck)             Checksum: C57BE501674EC59B5C28D80FFDCE0AA7;3405.
 Package logreq Info: Writing requests to 'report.run.xml'.
 \openout1 = `report.run.xml'.
 
  ) 
 Here is how much of TeX's memory you used:
- 17601 strings out of 467871
- 320767 string characters out of 5411563
- 1142192 words of memory out of 5000000
- 46278 multiletter control sequences out of 15000+600000
+ 17631 strings out of 467871
+ 321618 string characters out of 5411563
+ 1143341 words of memory out of 5000000
+ 46298 multiletter control sequences out of 15000+600000
  633472 words of font info for 62 fonts, out of 8000000 for 9000
  1141 hyphenation exceptions out of 8191
- 69i,7n,79p,1809b,1508s stack positions out of 10000i,1000n,20000p,200000b,200000s
+ 69i,9n,79p,1809b,1508s stack positions out of 10000i,1000n,20000p,200000b,200000s
 <C:/Users/Conservación Osa 9/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmbx12.pfb><C:/Users/Conservación Osa 9/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmcsc10.pfb><C:/Users/Conservación Osa 9/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmex10.pfb><C:/Users/Conservación Osa 9/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmmi10.pfb><C:/Users/Conservación Osa 9/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmmi7.pfb><C:/Users/Conservación Osa 9/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmr10.pfb><C:/Users/Conservación Osa 9/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmr12.pfb><C:/Users/Conservación Osa 9/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmr17.pfb><C:/Users/Conservación Osa 9/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmr7.pfb><C:/Users/Conservación Osa 9/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmsy10.pfb><C:/Users/Conservación Osa 9/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmsy7.pfb><C:/Users/Conservación Osa 9/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmti10.pfb><C:/Users/Conservación Osa 9/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmtt10.pfb><C:/Users/Conservación Osa 9/AppData/Local/Programs/MiKTeX/fonts/type1/public/rsfs/rsfs10.pfb><C:/Users/Conservación Osa 9/AppData/Local/Programs/MiKTeX/fonts/type1/public/rsfs/rsfs7.pfb>
-Output written on report.pdf (11 pages, 1171117 bytes).
+Output written on report.pdf (14 pages, 1835489 bytes).
 PDF statistics:
- 339 PDF objects out of 1000 (max. 8388607)
- 58 named destinations out of 1000 (max. 500000)
- 226 words of extra memory for PDF output out of 10000 (max. 10000000)
+ 380 PDF objects out of 1000 (max. 8388607)
+ 68 named destinations out of 1000 (max. 500000)
+ 263 words of extra memory for PDF output out of 10000 (max. 10000000)
 

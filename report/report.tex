@@ -27,6 +27,27 @@
         Grillos & Local
     \end{tabular}
 \end{center}
+
+\subsection{Grillos}
+Deployments as of 2026-11-24
+\begin{center}
+    \begin{tabular}{c | c}
+        Swamp & sw1, sw2, sw3 \\
+        \hline
+        Swampito & spto1 \\
+        \hline
+        Rio Piro & prio1 \\
+        \hline
+        Lodge & ldg1, ldg2 \\
+        \hline
+        Entrada & ent1
+    \end{tabular}
+\end{center}
+\begin{figure}
+    \centering
+    \includegraphics[width=\textwidth]{supplementary/Halfway_deployments.png}
+\end{figure}
+
 \section{Preprocessing}
 \subsection{Biodenoising}
 Maxime attempted to train \textit{Biodenoising}, a python package for signal cleaning. 
@@ -106,17 +127,44 @@ Another paper also used a composite score, but only with diversity and uncertain
 
 \cite{lindholmAggregationStrategiesEfficient2025} This could be a neat way to go from 5-second 'weak' annotations to 1-second windows / more accurate annotations. 
 
+Currently using a 50, 30, 20 split for Unceritainty, Density, and Diversity. In \cite{gouveaYAPATOpenSourcePlatform2026}, they calculate Diversity against the labelled pool only, although \cite{wangDensityWeightedDiversity2021} computes distances against the labelled and current batch. This is what codex suggested, and seems to give better coverage. This table \ref{tab:composite-comparison} is from a smoke run after the composite score was implemented, this is for 400 window picks with all 12 species,
+
+%ctrl + alt + j
+\begin{table}
+    \centering
+    \resizebox{\textwidth}{!}{%
+    \begin{tabular}{c | c | c | c}
+    Metric & Entropy Only & Composite & Batch aware Diversity \\ 
+    \hline
+    Distinct Recordings & 243 & 102 & 120\\
+    Clips with a near-duplicate of the same species & 0.5\% & 30.3\% & 33.3\% \\
+    Mean entropy & 1.000 & 0.991 & 0.992 \\
+    Mean density & 0.480 & 0.951 & 0.968 \\
+    Mean distance-to-labelled score & 0.334 & 0.379 & 0.295\\
+    Full generation time & 73.2s & 97.9s & 94.6s
+    \end{tabular}}
+    \caption{Composite Comparison}
+    \label{tab:composite-comparison}
+\end{table}
+
 \subsection{Annotator Agreement}
 " In other words,
 given two coding schemes for the same phenomenon, the one with fewer categories will result
 in higher percentage agreement just by chance." (page. 13 (statistical methods) \cite{artsteinInterCoderAgreementComputational2008})
 
+\subsection{Confusion}
+Two errors arose in the first rounds of annotations, for two separate reasons. An incorrect example was given as reference for AGACAL, and SMIPHA was often confused with distant macaw calls, as in SWIFT29\_20210414\_124023\_485\_490.wav 
 
 \section{Website}
 Just as their exists limited resources on anuran datasets, there doesn't exist a uniform platform to be able to learn frog calls. So, we created the OsaAnuran website to be a place where people can learn the frog calls of the amphibians on the Osa Peninusla. The primary page displays 12 of the 52 species. Each species is displayed on a card that contains their scientific name, a photo, and various audio samples. The card contains a button that can be clicked to display more information about a species, such as its habitat, IUCN status, range, and endemism. 
 
 There is Learn section to the website that displays a random audio from the main page and asks user to choose the correct species out of four possible answers. A correct answer earns 10 points and an incorrect answer takes away 10 points. This could be a great 'onboarding' for new volunteers interested in helping the annotation effort. 
 \url{https://osaconservation.github.io/OsaAnurans/}
+
+\subsection{Annotation Platform}
+Ryan and Maxime finished the annotation platform and it works wonderfully. Uncertainy-based, active learning framework that has led to the quick development of the database as it currently stands at ~1200 positive examples. A volunteer, with no previous experience, can create 200 annotations in their first hour. This is obviously very rapid, but seems to be reliable as well as the classifier is performing quite well. A quick glance at the annotations does show that some are being mislabeled, and so a cleaning step will be added into the workflow. This will use the CleanLab python package, and is still to be implemented. 
+
+Additional improvements will be made to the annotation platform. Now that the main species have solid supports, it would be nice to change the scoring function to incorporate diversity and density scores. This seems somewhat easy to implement because the embedding distances are already calculated (and used to provide the first examples), and bacpipe already provides a knn probe function. I'm not sure how to obtain a density estimate out of this quite yet, but I'm sure codex will be useful in this as well. My first idea is to incorporate another box where the user chooses whether they would like to annotate by species or have it given back to them with the composite score. Although I believe I can still stratify the composite score by species so that the user can still feel that they have some sort of control over the process and this might enhance overall performance. 
 
 \section{Updates}
 \subsection{2026-09-23}
@@ -141,6 +189,14 @@ With these five species, we were able to get a preliminary look at the separabil
 The model had an average accuracy of 0.807, an AUC of 0.996, and an average f1 score of 0.852.
 These results look quite promising, but it must be remembered the setting that they were generated in. 
 These examples were taken from a curated dataset of Colombian species, and as such likely overestimate the results of field deployment of the model in Osa. 
+
+\subsection{2026-11-26}
+
+With two volunteers, Ryan and Maxime, an active learning workflow was deployed to the OsaAnurans website. A centralized database stored in BigQuery connects with audio recordings stored on Google Cloud Storage to serve Uncertainty- and Embedding Similarity-based candidates. A volunteer with no prior experience can learn to navigate the webpage and generate an average of 200 clip annotations in one hour. In total, the OsaAnurans dataset includes ~2000 annotated clips, with close to 1200 being reported positive, and the rest being either negative or unsure.
+
+Additionally, further classifier improvements were made. The bacpipe package was modified to include the data augmentation techniques Manifold Mixup and Multimix, which have been shown to increase a model's robustness and performance on out of distribution samples. Additionally, the linear probe has been replaced by a 3-layer nueral network, so that the data augmentation can take place within a hidden layer, but also so that a new loss function can be used. This new loss function is a hierarchical contrastive learning function that allows the model to learn the Family,Genus,Species relationship. In the future, this will allow for the model to fall back on higher taxonomical predictions when a recording produces mixed results at the species level. 
+
+The next steps include adding an expert annotation workflow to the local annotation website, moving to a multilabel, multiclass setting, and incorporating CleanLab, a python package that helps identify possible mislabelings. 
 
 \section{Motus Towers}
 There seem to be four ways to connect to a Motus tower and download data: USB, FileZilla, SSH, and WIFI/local website.

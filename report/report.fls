@@ -174,8 +174,15 @@ INPUT C:\Users\Conservación Osa 9\AppData\Local\MiKTeX\fonts\tfm\public\rsfs\rs
 INPUT C:\Users\Conservación Osa 9\AppData\Local\MiKTeX\fonts\tfm\public\rsfs\rsfs5.tfm
 INPUT C:\Users\Conservación Osa 9\AppData\Local\Programs\MiKTeX\fonts\tfm\public\cm\cmtt10.tfm
 INPUT C:\Users\Conservación Osa 9\AppData\Local\Programs\MiKTeX\fonts\tfm\public\cm\cmbx12.tfm
-INPUT C:\Users\Conservación Osa 9\AppData\Local\Programs\MiKTeX\fonts\tfm\public\cm\cmti10.tfm
+INPUT .\supplementary\Halfway_deployments.png
+INPUT .\supplementary\Halfway_deployments.png
+INPUT .\supplementary\Halfway_deployments.png
+INPUT .\supplementary\Halfway_deployments.png
+INPUT .\supplementary\Halfway_deployments.png
+INPUT .\supplementary\Halfway_deployments.png
+INPUT .\supplementary\Halfway_deployments.png
 INPUT C:\Users\Conservación Osa 9\AppData\Local\MiKTeX\fonts\map\pdftex\pdftex.map
+INPUT C:\Users\Conservación Osa 9\AppData\Local\Programs\MiKTeX\fonts\tfm\public\cm\cmti10.tfm
 INPUT .\supplementary\Initial\overview\overview_metrics_knn_probing_av-bi-mi-pe-be.png
 INPUT .\supplementary\Initial\overview\overview_metrics_knn_probing_av-bi-mi-pe-be.png
 INPUT .\supplementary\Initial\overview\overview_metrics_knn_probing_av-bi-mi-pe-be.png

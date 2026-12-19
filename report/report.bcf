@@ -2387,7 +2387,9 @@
     <bcf:citekey order="9" intorder="2">heActiveLearningApproach2014</bcf:citekey>
     <bcf:citekey order="10" intorder="1">kathLeveragingTransferLearning2024</bcf:citekey>
     <bcf:citekey order="11" intorder="1">lindholmAggregationStrategiesEfficient2025</bcf:citekey>
-    <bcf:citekey order="12" intorder="1">artsteinInterCoderAgreementComputational2008</bcf:citekey>
+    <bcf:citekey order="12" intorder="1">gouveaYAPATOpenSourcePlatform2026</bcf:citekey>
+    <bcf:citekey order="13" intorder="1">wangDensityWeightedDiversity2021</bcf:citekey>
+    <bcf:citekey order="14" intorder="1">artsteinInterCoderAgreementComputational2008</bcf:citekey>
   </bcf:section>
   <!-- SORTING TEMPLATES -->
   <bcf:sortingtemplate name="nty">

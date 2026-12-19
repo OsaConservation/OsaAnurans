@@ -961,6 +961,81 @@
       \endverb
       \keyw{Computer Science - Artificial Intelligence,Computer Science - Machine Learning,Computer Science - Neural and Evolutionary Computing,Statistics - Machine Learning}
     \endentry
+    \entry{wangDensityWeightedDiversity2021}{inproceedings}{}{}
+      \name{author}{5}{}{%
+        {{hash=027959f829a51ecef347591b6d9d42fb}{%
+           family={Wang},
+           familyi={W\bibinitperiod},
+           given={Tingting},
+           giveni={T\bibinitperiod}}}%
+        {{hash=9f669abf6d5391209683c5fd29e25c8e}{%
+           family={Zhao},
+           familyi={Z\bibinitperiod},
+           given={Xufeng},
+           giveni={X\bibinitperiod}}}%
+        {{hash=7156f71f2a0e5bcca5b726aedd23bcf2}{%
+           family={Lv},
+           familyi={L\bibinitperiod},
+           given={Qiujian},
+           giveni={Q\bibinitperiod}}}%
+        {{hash=411bdca716d2c6048b0e8219b47b64ad}{%
+           family={Hu},
+           familyi={H\bibinitperiod},
+           given={Bo},
+           giveni={B\bibinitperiod}}}%
+        {{hash=dcad47c3a62423233c6ba334842b7215}{%
+           family={Sun},
+           familyi={S\bibinitperiod},
+           given={Degang},
+           giveni={D\bibinitperiod}}}%
+      }
+      \list{location}{1}{%
+        {Dalian, China}%
+      }
+      \list{publisher}{1}{%
+        {IEEE}%
+      }
+      \strng{namehash}{f0e7b428df0b0c3e554656b3340828f5}
+      \strng{fullhash}{6c6d18467e9e15dfb47a986142c2bd8d}
+      \strng{fullhashraw}{6c6d18467e9e15dfb47a986142c2bd8d}
+      \strng{bibnamehash}{f0e7b428df0b0c3e554656b3340828f5}
+      \strng{authorbibnamehash}{f0e7b428df0b0c3e554656b3340828f5}
+      \strng{authornamehash}{f0e7b428df0b0c3e554656b3340828f5}
+      \strng{authorfullhash}{6c6d18467e9e15dfb47a986142c2bd8d}
+      \strng{authorfullhashraw}{6c6d18467e9e15dfb47a986142c2bd8d}
+      \field{sortinit}{W}
+      \field{sortinithash}{4315d78024d0cea9b57a0c6f0e35ed0d}
+      \field{labelnamesource}{author}
+      \field{labeltitlesource}{title}
+      \field{abstract}{Deep learning has made remarkable achievements in various domains. Active learning, which aims to reduce the budget for training a machine-learning model, is especially useful for the Deep learning tasks with the demand of a large number of labeled samples. Unfortunately, our empirical study finds that many of the active learning heuristics are not effective when applied to Deep learning models in batch settings. To tackle these limitations, we propose a density weighted diversity based query strategy (DWDS), which makes use of the geometry of the samples. Within a limited labeling budget, DWDS enhances model performance by querying labels for the new training samples with the maximum informativeness and representativeness. Furthermore, we propose a beam-search based method to obtain a good approximation to the optimum of such samples. Our experiments show that DWDS outperforms existing algorithms in Deep learning tasks.}
+      \field{booktitle}{2021 {{IEEE}} 24th {{International Conference}} on {{Computer Supported Cooperative Work}} in {{Design}} ({{CSCWD}})}
+      \field{day}{5}
+      \field{eventtitle}{2021 {{IEEE}} 24th {{International Conference}} on {{Computer Supported Cooperative Work}} in {{Design}} ({{CSCWD}})}
+      \field{isbn}{978-1-7281-6597-4}
+      \field{langid}{english}
+      \field{month}{5}
+      \field{title}{Density {{Weighted Diversity Based Query Strategy}} for {{Active Learning}}}
+      \field{urlday}{2}
+      \field{urlmonth}{12}
+      \field{urlyear}{2026}
+      \field{year}{2021}
+      \field{dateera}{ce}
+      \field{urldateera}{ce}
+      \field{pages}{156\bibrangedash 161}
+      \range{pages}{6}
+      \verb{doi}
+      \verb 10.1109/CSCWD49262.2021.9437695
+      \endverb
+      \verb{file}
+      \verb C:\Users\Conservación Osa 9\Zotero\storage\S5XJNCAD\Wang et al. - 2021 - Density Weighted Diversity Based Query Strategy for Active Learning.pdf
+      \endverb
+      \verb{urlraw}
+      \verb https://ieeexplore.ieee.org/document/9437695/
+      \endverb
+      \verb{url}
+      \verb https://ieeexplore.ieee.org/document/9437695/
+      \endverb
+    \endentry
     \entry{yuanPositiveLabelAll2024}{online}{}{}
       \name{author}{3}{}{%
         {{hash=a5f4852563a45cc9451b7bc0ec05c6c9}{%

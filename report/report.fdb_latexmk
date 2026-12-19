@@ -1,13 +1,13 @@
 # Fdb version 4
-["biber report"] 1794343360.60492 "report.bcf" "report.bbl" "report" 1794343390.60462 0
-  "ref.bib" 1794343354 27274 ce97f3784f195a8261349fddd5e20ed9 ""
-  "report.bcf" 1794343389 109871 e57f824834b2e809015a1dcdb683c751 "pdflatex"
+["biber report"] 1797694343.64173 "report.bcf" "report.bbl" "report" 1797694375.49575 0
+  "ref.bib" 1796222964 29155 12762abd3a2260032e39ac7e59de99cd ""
+  "report.bcf" 1797694375 110048 f12fe8497745316243427352c7e99218 "pdflatex"
   (generated)
   "report.bbl"
   "report.blg"
   (rewritten before read)
-["pdflatex"] 1794343381.61697 "c:/OsaAnurans/report/report.tex" "report.pdf" "report" 1794343390.60687 0
-  "C:/Users/Conservación Osa 9/AppData/Local/MiKTeX/fonts/map/pdftex/pdftex.map" 1793909546 80909 eab91d9745dd2edfd62a31d53cd5fe15 ""
+["pdflatex"] 1797694368.65321 "c:/OsaAnurans/report/report.tex" "report.pdf" "report" 1797694375.4972 0
+  "C:/Users/Conservación Osa 9/AppData/Local/MiKTeX/fonts/map/pdftex/pdftex.map" 1795308306 80909 eab91d9745dd2edfd62a31d53cd5fe15 ""
   "C:/Users/Conservación Osa 9/AppData/Local/MiKTeX/fonts/tfm/public/rsfs/rsfs10.tfm" 1793907391 688 37338d6ab346c2f1466b29e195316aa4 ""
   "C:/Users/Conservación Osa 9/AppData/Local/MiKTeX/fonts/tfm/public/rsfs/rsfs5.tfm" 1793907392 684 3a51bd4fd9600428d5264cf25f04bb9a ""
   "C:/Users/Conservación Osa 9/AppData/Local/MiKTeX/fonts/tfm/public/rsfs/rsfs7.tfm" 1793907394 692 1b6510779f0f05e9cbf03e0f6c8361e6 ""
@@ -99,13 +99,14 @@
   "C:/Users/Conservación Osa 9/AppData/Local/Programs/MiKTeX/tex/latex/refcount/refcount.sty" 1576433952 9878 9e94e8fa600d95f9c7731bb21dfb67a4 ""
   "C:/Users/Conservación Osa 9/AppData/Local/Programs/MiKTeX/tex/latex/rerunfilecheck/rerunfilecheck.sty" 1751104012 9684 a33a14b82ce60d6e77cb9be689d79ee6 ""
   "C:/Users/Conservación Osa 9/AppData/Local/Programs/MiKTeX/tex/latex/url/url.sty" 1388490452 12796 8edb7d69a20b857904dd0ea757c14ec9 ""
-  "c:/OsaAnurans/report/report.tex" 1794343345 15201 1a521b49a7613353a1d23f225ad88f5a ""
-  "report.aux" 1794343389 6845 e757d18c9574985b1a46d5104bc38b23 "pdflatex"
-  "report.bbl" 1794343363 60417 819830aa68b202048c8a4dc272150c94 "biber report"
-  "report.out" 1794343389 2945 4914213efa420c78452a35385ac271c8 "pdflatex"
-  "report.run.xml" 1794343389 2312 e35c85b48157e3d63722e5da2208b456 "pdflatex"
-  "report.tex" 1794343345 15201 1a521b49a7613353a1d23f225ad88f5a ""
+  "c:/OsaAnurans/report/report.tex" 1797694342 20211 84b5c5634e3d072c9d5a7834d55cf752 ""
+  "report.aux" 1797694375 7923 0e78dc28954fa83e0ff8d749c1540af5 "pdflatex"
+  "report.bbl" 1797694355 64398 60b9ebc3d94f79c6f9827295b1356d5d "biber report"
+  "report.out" 1797694375 3405 c57be501674ec59b5c28d80ffdce0aa7 "pdflatex"
+  "report.run.xml" 1797694375 2312 e35c85b48157e3d63722e5da2208b456 "pdflatex"
+  "report.tex" 1797694342 20211 84b5c5634e3d072c9d5a7834d55cf752 ""
   "supplementary/Avex/overview_metrics_linear_probing_bi-av-av-pe.png" 1794001543 132150 64c930b4af3dcc6a2da58d897029780f ""
+  "supplementary/Halfway_deployments.png" 1795552881 529198 cf50b7a7b4a2984017c9ec174a0e4678 ""
   "supplementary/IncreaseClasses/probe_results_knn_aves_especies.png" 1793724408 360629 32b399dd2a953e096303043803d2d154 ""
   "supplementary/Initial/aves_especies/plots/probe_results_knn_aves_especies.png" 1793724497 146270 8bd36a1790a54220234d0172d4e7780c ""
   "supplementary/Initial/overview/comparison_knn_probing_av-bi-mi-pe-be.png" 1793724497 341905 bff019f7cf145a16e0b00e782714733a ""
