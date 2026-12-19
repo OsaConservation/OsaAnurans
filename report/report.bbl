@@ -531,6 +531,73 @@
       \verb http://link.springer.com/10.1007/11766247_34
       \endverb
     \endentry
+    \entry{kossenActiveTestingSampleEfficient2021}{online}{}{}
+      \name{author}{4}{}{%
+        {{hash=27397cd9a79f44f9b004071318d6509a}{%
+           family={Kossen},
+           familyi={K\bibinitperiod},
+           given={Jannik},
+           giveni={J\bibinitperiod}}}%
+        {{hash=bdbdbe1bd8dfd8cfa7ea2ddf5a869771}{%
+           family={Farquhar},
+           familyi={F\bibinitperiod},
+           given={Sebastian},
+           giveni={S\bibinitperiod}}}%
+        {{hash=d4f394bd4030e20e7b1399e0abe7dc6a}{%
+           family={Gal},
+           familyi={G\bibinitperiod},
+           given={Yarin},
+           giveni={Y\bibinitperiod}}}%
+        {{hash=f9033da32376ddee14830002584a1e62}{%
+           family={Rainforth},
+           familyi={R\bibinitperiod},
+           given={Tom},
+           giveni={T\bibinitperiod}}}%
+      }
+      \strng{namehash}{84319d6c663a80edaac6defb845a8a62}
+      \strng{fullhash}{aaedf8b35e8220e091577384593d96e8}
+      \strng{fullhashraw}{aaedf8b35e8220e091577384593d96e8}
+      \strng{bibnamehash}{84319d6c663a80edaac6defb845a8a62}
+      \strng{authorbibnamehash}{84319d6c663a80edaac6defb845a8a62}
+      \strng{authornamehash}{84319d6c663a80edaac6defb845a8a62}
+      \strng{authorfullhash}{aaedf8b35e8220e091577384593d96e8}
+      \strng{authorfullhashraw}{aaedf8b35e8220e091577384593d96e8}
+      \field{sortinit}{K}
+      \field{sortinithash}{c02bf6bff1c488450c352b40f5d853ab}
+      \field{labelnamesource}{author}
+      \field{labeltitlesource}{shorttitle}
+      \field{abstract}{We introduce a new framework for sampleefficient model evaluation that we call active testing. While approaches like active learning reduce the number of labels needed for model training, existing literature largely ignores the cost of labeling test data, typically unrealistically assuming large test sets for model evaluation. This creates a disconnect to real applications, where test labels are important and just as expensive, e.g. for optimizing hyperparameters. Active testing addresses this by carefully selecting the test points to label, ensuring model evaluation is sample-efficient. To this end, we derive theoretically-grounded and intuitive acquisition strategies that are specifically tailored to the goals of active testing, noting these are distinct to those of active learning. As actively selecting labels introduces a bias; we further show how to remove this bias while reducing the variance of the estimator at the same time. Active testing is easy to implement and can be applied to any supervised machine learning method. We demonstrate its effectiveness on models including WideResNets and Gaussian processes on datasets including Fashion-MNIST and CIFAR-100.}
+      \field{day}{14}
+      \field{eprintclass}{stat.ML}
+      \field{eprinttype}{arXiv}
+      \field{langid}{english}
+      \field{month}{6}
+      \field{pubstate}{prepublished}
+      \field{shorttitle}{Active {{Testing}}}
+      \field{title}{Active {{Testing}}: {{Sample-Efficient Model Evaluation}}}
+      \field{urlday}{17}
+      \field{urlmonth}{12}
+      \field{urlyear}{2026}
+      \field{year}{2021}
+      \field{dateera}{ce}
+      \field{urldateera}{ce}
+      \verb{doi}
+      \verb 10.48550/arXiv.2103.05331
+      \endverb
+      \verb{eprint}
+      \verb 2103.05331
+      \endverb
+      \verb{file}
+      \verb C:\Users\DELL EMC\Zotero\storage\D56WXQ6U\Kossen et al. - 2021 - Active Testing Sample-Efficient Model Evaluation.pdf
+      \endverb
+      \verb{urlraw}
+      \verb http://arxiv.org/abs/2103.05331
+      \endverb
+      \verb{url}
+      \verb http://arxiv.org/abs/2103.05331
+      \endverb
+      \keyw{Computer Science - Machine Learning,Statistics - Machine Learning}
+    \endentry
     \entry{kuHierarchyAwareRepresentationLearning}{article}{}{}
       \name{author}{3}{}{%
         {{hash=c64677f854db2bec2aa1774137571b1e}{%
@@ -692,6 +759,83 @@
       \verb{url}
       \verb https://linkinghub.elsevier.com/retrieve/pii/S1574954125003310
       \endverb
+    \endentry
+    \entry{mcewenBioDCASEActiveLearning2026}{online}{}{}
+      \name{author}{6}{}{%
+        {{hash=918a608fc94dcddf5eabc9de42157d3a}{%
+           family={McEwen},
+           familyi={M\bibinitperiod},
+           given={Ben},
+           giveni={B\bibinitperiod}}}%
+        {{hash=fd8adcb8d48d81e7c0b6f38f870eee87}{%
+           family={Kurinchi-Vendhan},
+           familyi={K\bibinithyphendelim V\bibinitperiod},
+           given={Rupa},
+           giveni={R\bibinitperiod}}}%
+        {{hash=32a87172065ad08fcde987f9bc4473f7}{%
+           family={Zhang},
+           familyi={Z\bibinitperiod},
+           given={Shiqi},
+           giveni={S\bibinitperiod}}}%
+        {{hash=09a9c612fe2df9858ef4da3fcd12ca6d}{%
+           family={Rauch},
+           familyi={R\bibinitperiod},
+           given={Lukas},
+           giveni={L\bibinitperiod}}}%
+        {{hash=27384c36b6dc70d1d61e3048b7cf6012}{%
+           family={Herde},
+           familyi={H\bibinitperiod},
+           given={Marek},
+           giveni={M\bibinitperiod}}}%
+        {{hash=0477a9e6ee75c1a456b10ec9f4889cb4}{%
+           family={Beery},
+           familyi={B\bibinitperiod},
+           given={Sara},
+           giveni={S\bibinitperiod}}}%
+      }
+      \strng{namehash}{de6a621caa63c08033076d5908288bc6}
+      \strng{fullhash}{265f409f2b742b07285249ceb8a7bec8}
+      \strng{fullhashraw}{265f409f2b742b07285249ceb8a7bec8}
+      \strng{bibnamehash}{de6a621caa63c08033076d5908288bc6}
+      \strng{authorbibnamehash}{de6a621caa63c08033076d5908288bc6}
+      \strng{authornamehash}{de6a621caa63c08033076d5908288bc6}
+      \strng{authorfullhash}{265f409f2b742b07285249ceb8a7bec8}
+      \strng{authorfullhashraw}{265f409f2b742b07285249ceb8a7bec8}
+      \field{sortinit}{M}
+      \field{sortinithash}{4625c616857f13d17ce56f7d4f97d451}
+      \field{labelnamesource}{author}
+      \field{labeltitlesource}{shorttitle}
+      \field{abstract}{Ecological monitoring increasingly relies on machine learning models, whose performance depends on the quality and quantity of labelled data. However, obtaining these labels is costly, particularly in passive acoustic monitoring, where vast amounts of data are collected but only a small proportion can feasibly be annotated. Active learning addresses this bottleneck by prioritizing which samples should be labelled. However, progress is difficult to measure, because published methods are evaluated under different models, budgets, evaluation metrics and datasets. To address this challenge, we present the 2026 Active Learning for Bioacoustics BioDCASE challenge: a systematic evaluation of sampling methods designed to identify effective AL strategies. Participant methods were evaluated across four subsets composed of terrestrial and marine data. Across ten proposed sampling methods from seven teams, the top-ranked method achieved an area under the learning curve26.4 \%higher than random sampling at the same annotation budget, averaged over four data subsets. Significant variation in performance was observed across subsets, with the top-performing submission achieving a67.1 \%gain for the HSN subset over random sampling and a gain of8 \%for the ATBFL subset. Top-ranking submissions combined multiple acquisition signals, and diversity-based selection outperformed pure uncertainty sampling. Furthermore, there is evidence that transitioning from diversity-based to uncertainty-based selection and explicitly reducing redundancy within acquisition batches improve model training. There is also initial evidence that larger acquisition batch sizes may be increasingly beneficial later in the labelling process.}
+      \field{day}{14}
+      \field{eprintclass}{cs.LG}
+      \field{eprinttype}{arXiv}
+      \field{langid}{english}
+      \field{month}{9}
+      \field{pubstate}{prepublished}
+      \field{shorttitle}{{{BioDCASE}}}
+      \field{title}{{{BioDCASE}}: {{Active Learning}} for {{Bioacoustics}}}
+      \field{urlday}{17}
+      \field{urlmonth}{12}
+      \field{urlyear}{2026}
+      \field{year}{2026}
+      \field{dateera}{ce}
+      \field{urldateera}{ce}
+      \verb{doi}
+      \verb 10.48550/arXiv.2609.15255
+      \endverb
+      \verb{eprint}
+      \verb 2609.15255
+      \endverb
+      \verb{file}
+      \verb C:\Users\DELL EMC\Zotero\storage\NPYQWTL9\McEwen et al. - 2026 - BioDCASE Active Learning for Bioacoustics.pdf
+      \endverb
+      \verb{urlraw}
+      \verb http://arxiv.org/abs/2609.15255
+      \endverb
+      \verb{url}
+      \verb http://arxiv.org/abs/2609.15255
+      \endverb
+      \keyw{Computer Science - Machine Learning,Computer Science - Sound}
     \endentry
     \entry{moummadMixtureMixupsMultilabel2024}{online}{}{}
       \name{author}{5}{}{%

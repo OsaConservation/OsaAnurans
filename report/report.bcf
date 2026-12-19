@@ -2389,7 +2389,9 @@
     <bcf:citekey order="11" intorder="1">lindholmAggregationStrategiesEfficient2025</bcf:citekey>
     <bcf:citekey order="12" intorder="1">gouveaYAPATOpenSourcePlatform2026</bcf:citekey>
     <bcf:citekey order="13" intorder="1">wangDensityWeightedDiversity2021</bcf:citekey>
-    <bcf:citekey order="14" intorder="1">artsteinInterCoderAgreementComputational2008</bcf:citekey>
+    <bcf:citekey order="14" intorder="1">mcewenBioDCASEActiveLearning2026</bcf:citekey>
+    <bcf:citekey order="15" intorder="1">artsteinInterCoderAgreementComputational2008</bcf:citekey>
+    <bcf:citekey order="16" intorder="1">kossenActiveTestingSampleEfficient2021</bcf:citekey>
   </bcf:section>
   <!-- SORTING TEMPLATES -->
   <bcf:sortingtemplate name="nty">
