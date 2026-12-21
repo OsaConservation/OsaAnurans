@@ -992,6 +992,68 @@
       \endverb
       \keyw{Computer Science - Computation and Language,Computer Science - Machine Learning,Computer Science - Sound,Electrical Engineering and Systems Science - Audio and Speech Processing,Statistics - Machine Learning}
     \endentry
+    \entry{perezDISCountCountingLarge2024}{article}{}{}
+      \name{author}{3}{}{%
+        {{hash=be1bea7602c18746bf992307cdb46d8d}{%
+           family={Perez},
+           familyi={P\bibinitperiod},
+           given={Gustavo},
+           giveni={G\bibinitperiod}}}%
+        {{hash=3c6def250ff49e3d8dad17ad51965fdc}{%
+           family={Maji},
+           familyi={M\bibinitperiod},
+           given={Subhransu},
+           giveni={S\bibinitperiod}}}%
+        {{hash=be734c31082ae4e187954d5eca4b32ab}{%
+           family={Sheldon},
+           familyi={S\bibinitperiod},
+           given={Daniel},
+           giveni={D\bibinitperiod}}}%
+      }
+      \strng{namehash}{8fcb5397bb8352f3dcda9620f34e12a7}
+      \strng{fullhash}{8fcb5397bb8352f3dcda9620f34e12a7}
+      \strng{fullhashraw}{8fcb5397bb8352f3dcda9620f34e12a7}
+      \strng{bibnamehash}{8fcb5397bb8352f3dcda9620f34e12a7}
+      \strng{authorbibnamehash}{8fcb5397bb8352f3dcda9620f34e12a7}
+      \strng{authornamehash}{8fcb5397bb8352f3dcda9620f34e12a7}
+      \strng{authorfullhash}{8fcb5397bb8352f3dcda9620f34e12a7}
+      \strng{authorfullhashraw}{8fcb5397bb8352f3dcda9620f34e12a7}
+      \field{sortinit}{P}
+      \field{sortinithash}{ff3bcf24f47321b42cb156c2cc8a8422}
+      \field{labelnamesource}{author}
+      \field{labeltitlesource}{shorttitle}
+      \field{abstract}{Many applications use computer vision to detect and count objects in massive image collections. However, it may not be possible to train accurate enough counting models when the task is very difficult or requires a fast response time. For example, during disaster response, aid organizations aim to quickly count damaged buildings in satellite images to plan relief missions, but pre-trained building and damage detectors often perform poorly due to domain shifts. In such cases, there is a need for human-in-the-loop approaches that can accurately count with minimal human effort. We propose DISCOUNT– a detector-based importance sampling framework for counting in large image collections. DISCOUNT uses an imperfect detector and human screening to estimate lowvariance unbiased counts. We propose techniques for counting over multiple spatial or temporal regions using a small amount of screening and estimate confidence intervals. This enables end-users to stop screening when estimates are sufficiently accurate, which is often the goal in real-world applications. We demonstrate our method with two applications: counting birds in radar imagery to understand responses to climate change, and counting damaged buildings in satellite imagery for damage assessment in regions struck by a natural disaster. On the technical side we develop variance reduction techniques based on control variates and prove the (conditional) unbiasedness of the estimators. DISCOUNT leads to a 9-12× reduction in the labeling costs to obtain the same error rates compared to naive screening for tasks we consider, and surpasses alternative covariate-based screening approaches.}
+      \field{day}{24}
+      \field{issn}{2374-3468, 2159-5399}
+      \field{journaltitle}{Proceedings of the AAAI Conference on Artificial Intelligence}
+      \field{langid}{english}
+      \field{month}{3}
+      \field{number}{20}
+      \field{shortjournal}{AAAI}
+      \field{shorttitle}{{{DISCount}}}
+      \field{title}{{{DISCount}}: {{Counting}} in {{Large Image Collections}} with {{Detector-Based Importance Sampling}}}
+      \field{urlday}{21}
+      \field{urlmonth}{12}
+      \field{urlyear}{2026}
+      \field{volume}{38}
+      \field{year}{2024}
+      \field{dateera}{ce}
+      \field{urldateera}{ce}
+      \field{pages}{22294\bibrangedash 22302}
+      \range{pages}{9}
+      \verb{doi}
+      \verb 10.1609/aaai.v38i20.30235
+      \endverb
+      \verb{file}
+      \verb C:\Users\Conservación Osa 9\Zotero\storage\PNFE62S3\Perez et al. - 2024 - DISCount Counting in Large Image Collections with Detector-Based Importance Sampling.pdf
+      \endverb
+      \verb{urlraw}
+      \verb https://ojs.aaai.org/index.php/AAAI/article/view/30235
+      \endverb
+      \verb{url}
+      \verb https://ojs.aaai.org/index.php/AAAI/article/view/30235
+      \endverb
+    \endentry
     \entry{settlesActiveLearningLiterature}{article}{}{}
       \name{author}{1}{}{%
         {{hash=9941c4d5402b5e6ceeb53599273e07a3}{%
